@@ -2,7 +2,7 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import type { ClockEvent, MeContext, Team, User, WorkSession } from "./types";
+import type { ClockEvent, Kpis, MeContext, Team, User, WorkSession } from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -211,10 +211,9 @@ export const mockClient: ApiClient = {
       utilisateurConnecte();
       return mocks.KPIS_LEA;
     },
-    async team() {
+    async team(teamId, periode) {
       await attendre();
-      utilisateurConnecte();
-      return mocks.KPIS_EQUIPE;
+      return kpisEquipe(teamId, periode);
     },
   },
 
@@ -430,4 +429,67 @@ function paginer<T>(elements: T[], page = 1, pageSize = 20) {
 export function resetMockData(): void {
   sessions = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
   utilisateurs = mocks.UTILISATEURS.map((u) => ({ ...u }));
+}
+
+/** Heure d'arrivée au-delà de laquelle on compte un retard (planning 09:00 + 15 min de tolérance) */
+const HEURE_RETARD = "09:15";
+
+/**
+ * KPI d'une équipe recalculés à partir des données factices, pour que les filtres
+ * (équipe, période) changent réellement les chiffres, comme avec le vrai back.
+ */
+function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }): Kpis {
+  // Effectif : comptes actifs seulement (un compte désactivé ne compte plus dans les moyennes)
+  const membres = new Set([...membresDuPerimetre(teamId)].filter((id) => utilisateurs.some((u) => u.id === id && u.isActive)));
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const dansLaPeriode = sessions.filter((s) => membres.has(s.userId) && s.workDate >= from && s.workDate <= to);
+
+  // Jours ouvrés attendus (jusqu'à aujourd'hui) × effectif
+  let joursOuvres = 0;
+  for (let jour = from; jour <= to && jour <= aujourdhui; jour = ajouter1Jour(jour)) {
+    const j = new Date(`${jour}T12:00:00Z`).getUTCDay();
+    if (j !== 0 && j !== 6) joursOuvres++;
+  }
+  const presences = new Set(dansLaPeriode.map((s) => `${s.userId}|${s.workDate}`));
+
+  // Retard : première arrivée de la journée après 09:15 (heure de Paris)
+  const premieres = new Map<string, string>();
+  for (const s of dansLaPeriode) {
+    const cle = `${s.userId}|${s.workDate}`;
+    if (!premieres.has(cle) || s.entryAt < premieres.get(cle)!) premieres.set(cle, s.entryAt);
+  }
+  const heureParis = (iso: string) =>
+    new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  const retards = [...premieres.values()].filter((iso) => heureParis(iso) > HEURE_RETARD).length;
+
+  // Heures supplémentaires : au-delà de 35 h par personne et par semaine
+  const parSemaine = new Map<string, number>();
+  for (const s of dansLaPeriode.filter((s) => s.status === "COMPLETE")) {
+    const j = new Date(`${s.workDate}T12:00:00Z`);
+    j.setUTCDate(j.getUTCDate() - ((j.getUTCDay() + 6) % 7));
+    const cle = `${s.userId}|${j.toISOString().slice(0, 10)}`;
+    parSemaine.set(cle, (parSemaine.get(cle) ?? 0) + s.minutes);
+  }
+  const heuresSup = [...parSemaine.values()].reduce((t, m) => t + Math.max(0, m - 35 * 60), 0);
+
+  return {
+    scope: "TEAM",
+    scopeId: teamId,
+    from,
+    to,
+    headcount: membres.size,
+    presenceRate: joursOuvres > 0 && membres.size > 0 ? Math.round((presences.size / (joursOuvres * membres.size)) * 1000) / 10 : null,
+    lateCount: retards,
+    overtimeMinutes: heuresSup,
+    absenceCount: mocks.ABSENCES.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
+    anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
+    // RGPD : pas de moyenne de groupe sous 3 personnes
+    anonymized: membres.size < 3,
+  };
+}
+
+function ajouter1Jour(jour: string): string {
+  const d = new Date(`${jour}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
