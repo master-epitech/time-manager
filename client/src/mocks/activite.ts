@@ -1,6 +1,8 @@
 /**
- * Activité factice de l'équipe « Service Client — Niveau 1 » sur la semaine
- * du lundi 9 au vendredi 13 novembre 2026 (le 11 est férié).
+ * Activité factice de l'équipe « Service Client — Niveau 1 » :
+ * - une semaine fixe, du lundi 9 au vendredi 13 novembre 2026 (le 11 est férié) ;
+ * - les 8 DERNIÈRES SEMAINES, générées à partir de la date du jour, pour que les écrans
+ *   « maintenant » et les indicateurs aient toujours des données en démo.
  * Les heures sont en UTC, comme dans l'API : 08:32 à Paris (hiver) = 07:32Z.
  */
 import type {
@@ -13,9 +15,11 @@ import type {
   LeaveBalance,
   MeContext,
   NotificationList,
+  User,
   WorkMode,
   WorkSession,
 } from "@/lib/api/types";
+import { ajouterJours, jourIso, lundiDe } from "@/lib/temps";
 import {
   CLAIRE,
   FEATURES_EMPLOYE,
@@ -101,6 +105,53 @@ export const SESSIONS_LEA: WorkSession[] = [
   session(IDS.lea, "2026-11-13", "07:50", null), // oubli de pointer la sortie
 ];
 
+/**
+ * Les 8 dernières semaines, générées à partir de la date du jour (jours ouvrés uniquement),
+ * pour que les écrans « maintenant » et les indicateurs (comparaison avec la période
+ * précédente) aient toujours des données en démo. La semaine fixe du 9/11 n'est pas regénérée.
+ * - jours passés : journées complètes de Léa, Omar, Inès et Karim, qui varient d'une semaine à l'autre ;
+ * - aujourd'hui : Karim au bureau, Inès en télétravail, Omar en congé (voir ABSENCES),
+ *   Léa n'a pas encore pointé (elle peut tester le bouton de pointage).
+ */
+function semainesRecentes(maintenant = new Date(), nbSemaines = 8): WorkSession[] {
+  const aujourdhui = jourIso(maintenant);
+  const ouverte = (userId: string, jour: string, entree: string, mode: WorkMode = "BUREAU"): WorkSession[] => {
+    const s = session(userId, jour, entree, null, mode);
+    // Pas de session « en cours » qui commencerait dans le futur (démo tôt le matin)
+    return Date.parse(s.entryAt) <= maintenant.getTime() ? [{ ...s, status: "OPEN" }] : [];
+  };
+
+  const resultat: WorkSession[] = [];
+  for (let w = 0; w < nbSemaines; w++) {
+    const lundi = ajouterJours(lundiDe(aujourdhui), -7 * w);
+    if (lundi === "2026-11-09") continue; // semaine fixe, définie plus haut
+    // Petites variations d'une semaine à l'autre, pour des graphiques réalistes
+    const sortieOmar = ["16:30", "16:10", "16:45", "15:50"][w % 4];
+    const sortieInes = ["16:00", "15:40", "16:20", "15:30"][w % 4];
+    const sortieKarim = w % 2 === 0 ? "16:45" : "16:15";
+
+    for (let i = 0; i < 5; i++) {
+      const jour = ajouterJours(lundi, i);
+      if (jour > aujourdhui) break;
+      if (jour < aujourdhui) {
+        resultat.push(
+          // Un mardi sur deux, Léa arrive en retard (après 09:15) : l'indicateur « retards » n'est pas vide
+          session(IDS.lea, jour, i === 1 && w % 2 === 0 ? "09:25" : "07:45", "11:30", i === 2 ? "REMOTE" : "BUREAU"),
+          session(IDS.lea, jour, "12:30", "16:05", i === 2 ? "REMOTE" : "BUREAU"),
+          session(IDS.omar, jour, "08:10", sortieOmar),
+          session(IDS.ines, jour, "07:50", sortieInes, i === 1 ? "REMOTE" : "BUREAU"),
+          session(IDS.karim, jour, "07:30", sortieKarim),
+        );
+      } else {
+        resultat.push(...ouverte(IDS.karim, jour, "07:30"), ...ouverte(IDS.ines, jour, "07:45", "REMOTE"));
+      }
+    }
+  }
+  return resultat;
+}
+
+const PERSONNES: Record<string, User> = { [IDS.lea]: LEA, [IDS.omar]: OMAR, [IDS.ines]: INES, [IDS.karim]: KARIM };
+
 /** Sessions de l'équipe (vue manager), avec l'utilisateur imbriqué */
 export const SESSIONS_EQUIPE: WorkSession[] = [
   ...SESSIONS_LEA.map((s) => ({ ...s, user: resume(LEA) })),
@@ -115,6 +166,7 @@ export const SESSIONS_EQUIPE: WorkSession[] = [
     session(IDS.ines, "2026-11-12", "07:58", "16:05"),
     session(IDS.ines, "2026-11-13", "07:45", "15:30"),
   ].map((s) => ({ ...s, user: resume(INES) })),
+  ...semainesRecentes().map((s) => ({ ...s, user: resume(PERSONNES[s.userId]) })),
 ];
 
 /** Dernier pointage de Léa (POST /clock renvoie ce format) */
@@ -155,6 +207,19 @@ export const ABSENCES: Absence[] = [
     endDate: "2026-11-20",
     status: "APPROUVEE",
     daysCount: 1,
+  },
+  // Congé d'Omar aujourd'hui et demain (semaine en cours), pour la vue manager
+  {
+    id: "aa000000-0000-0000-0000-000000000004",
+    userId: IDS.omar,
+    user: resume(OMAR),
+    typeId: 1,
+    typeCode: "CP",
+    typeLabel: "Congés payés",
+    startDate: jourIso(new Date()),
+    endDate: ajouterJours(jourIso(new Date()), 1),
+    status: "APPROUVEE",
+    daysCount: 2,
   },
 ];
 

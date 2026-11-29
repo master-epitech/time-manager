@@ -2,7 +2,7 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import type { ClockEvent, MeContext, Team, User, WorkSession } from "./types";
+import type { ClockEvent, Kpis, MeContext, Team, User, WorkSession } from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -211,10 +211,9 @@ export const mockClient: ApiClient = {
       utilisateurConnecte();
       return mocks.KPIS_LEA;
     },
-    async team() {
+    async team(teamId, periode) {
       await attendre();
-      utilisateurConnecte();
-      return mocks.KPIS_EQUIPE;
+      return kpisEquipe(teamId, periode);
     },
   },
 
@@ -361,10 +360,136 @@ export const mockClient: ApiClient = {
       return liste(Object.values(mocks.PROFILS));
     },
   },
+
+  perimetre: {
+    async clockEvents(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      // L'API stocke des pointages (entrée, sortie) : on les reconstitue à partir des sessions
+      const evenements = sessions
+        .filter((s) => membres.has(s.userId) && dansPeriode(s.workDate, f))
+        .flatMap((s) => {
+          const base = { userId: s.userId, user: s.user, teamId: s.teamId, workMode: s.workMode, source: "WEB" as const, status: "VALIDE" as const };
+          const entree: ClockEvent = { ...base, id: `${s.userId}-${s.entryAt}-E`, type: "ENTREE", occurredAt: s.entryAt };
+          if (!s.exitAt) return [entree];
+          return [entree, { ...base, id: `${s.userId}-${s.exitAt}-S`, type: "SORTIE" as const, occurredAt: s.exitAt }];
+        })
+        .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+      return paginer(evenements, f.page, f.pageSize);
+    },
+    async absences(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      // Une absence est retenue si elle chevauche la période demandée
+      const resultats = mocks.ABSENCES.filter(
+        (a) =>
+          membres.has(a.userId) &&
+          (!f.status || a.status === f.status) &&
+          (!f.to || a.startDate <= f.to) &&
+          (!f.from || a.endDate >= f.from),
+      );
+      return paginer(resultats, f.page, f.pageSize);
+    },
+    async anomalies(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      const resultats = mocks.ANOMALIES.filter(
+        (a) => membres.has(a.userId) && (!f.status || a.status === f.status) && dansPeriode(a.anomalyDate, f),
+      );
+      return paginer(resultats, f.page, f.pageSize);
+    },
+  },
 };
+
+/** Comptes du périmètre demandé, limités à ce que l'utilisateur connecté a le droit de voir */
+function membresDuPerimetre(teamId?: string): Set<string> {
+  const perimetre = equipesGerees(utilisateurConnecte());
+  if (teamId && perimetre && !perimetre.includes(teamId)) throw erreur(403, "FORBIDDEN");
+  return new Set(
+    utilisateurs
+      .filter((u) => (!teamId || u.teamId === teamId) && (!perimetre || perimetre.includes(u.teamId ?? "")))
+      .map((u) => u.id),
+  );
+}
+
+function dansPeriode(jour: string, f: { from?: string; to?: string }): boolean {
+  return (!f.from || jour >= f.from) && (!f.to || jour <= f.to);
+}
+
+/** Pagination identique à l'API : page_size limité à 100 */
+function paginer<T>(elements: T[], page = 1, pageSize = 20) {
+  const taille = Math.min(pageSize, 100);
+  return {
+    data: elements.slice((page - 1) * taille, page * taille),
+    meta: { page, pageSize: taille, total: elements.length, totalPages: Math.max(1, Math.ceil(elements.length / taille)) },
+  };
+}
 
 /** Remet les données factices dans leur état initial (utile pour les tests) */
 export function resetMockData(): void {
   sessions = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
   utilisateurs = mocks.UTILISATEURS.map((u) => ({ ...u }));
+}
+
+/** Heure d'arrivée au-delà de laquelle on compte un retard (planning 09:00 + 15 min de tolérance) */
+const HEURE_RETARD = "09:15";
+
+/**
+ * KPI d'une équipe recalculés à partir des données factices, pour que les filtres
+ * (équipe, période) changent réellement les chiffres, comme avec le vrai back.
+ */
+function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }): Kpis {
+  // Effectif : comptes actifs seulement (un compte désactivé ne compte plus dans les moyennes)
+  const membres = new Set([...membresDuPerimetre(teamId)].filter((id) => utilisateurs.some((u) => u.id === id && u.isActive)));
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const dansLaPeriode = sessions.filter((s) => membres.has(s.userId) && s.workDate >= from && s.workDate <= to);
+
+  // Jours ouvrés attendus (jusqu'à aujourd'hui) × effectif
+  let joursOuvres = 0;
+  for (let jour = from; jour <= to && jour <= aujourdhui; jour = ajouter1Jour(jour)) {
+    const j = new Date(`${jour}T12:00:00Z`).getUTCDay();
+    if (j !== 0 && j !== 6) joursOuvres++;
+  }
+  const presences = new Set(dansLaPeriode.map((s) => `${s.userId}|${s.workDate}`));
+
+  // Retard : première arrivée de la journée après 09:15 (heure de Paris)
+  const premieres = new Map<string, string>();
+  for (const s of dansLaPeriode) {
+    const cle = `${s.userId}|${s.workDate}`;
+    if (!premieres.has(cle) || s.entryAt < premieres.get(cle)!) premieres.set(cle, s.entryAt);
+  }
+  const heureParis = (iso: string) =>
+    new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  const retards = [...premieres.values()].filter((iso) => heureParis(iso) > HEURE_RETARD).length;
+
+  // Heures supplémentaires : au-delà de 35 h par personne et par semaine
+  const parSemaine = new Map<string, number>();
+  for (const s of dansLaPeriode.filter((s) => s.status === "COMPLETE")) {
+    const j = new Date(`${s.workDate}T12:00:00Z`);
+    j.setUTCDate(j.getUTCDate() - ((j.getUTCDay() + 6) % 7));
+    const cle = `${s.userId}|${j.toISOString().slice(0, 10)}`;
+    parSemaine.set(cle, (parSemaine.get(cle) ?? 0) + s.minutes);
+  }
+  const heuresSup = [...parSemaine.values()].reduce((t, m) => t + Math.max(0, m - 35 * 60), 0);
+
+  return {
+    scope: "TEAM",
+    scopeId: teamId,
+    from,
+    to,
+    headcount: membres.size,
+    presenceRate: joursOuvres > 0 && membres.size > 0 ? Math.round((presences.size / (joursOuvres * membres.size)) * 1000) / 10 : null,
+    lateCount: retards,
+    overtimeMinutes: heuresSup,
+    absenceCount: mocks.ABSENCES.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
+    anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
+    // RGPD : pas de moyenne de groupe sous 3 personnes
+    anonymized: membres.size < 3,
+  };
+}
+
+function ajouter1Jour(jour: string): string {
+  const d = new Date(`${jour}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
