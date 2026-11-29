@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { EcranAVenir, PageHeader } from "@/components/layout";
+import { Indicateurs } from "./Indicateurs";
 
 export const metadata: Metadata = { title: "Indicateurs · Time Manager" };
 
+/** Indicateurs de l'équipe : KPI, graphiques (TM-80) et filtres équipe / période (TM-81) — maquette 09 */
 export default function IndicateursPage() {
-  return (
-    <>
-      <PageHeader titre="Indicateurs" sousTitre="KPI de l'équipe, calculés par le serveur" />
-      <EcranAVenir maquette="09 · Pilotage · Indicateurs" />
-    </>
-  );
+  return <Indicateurs />;
 }

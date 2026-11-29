@@ -1,8 +1,8 @@
 /**
  * Activité factice de l'équipe « Service Client — Niveau 1 » :
  * - une semaine fixe, du lundi 9 au vendredi 13 novembre 2026 (le 11 est férié) ;
- * - la semaine EN COURS, générée à partir de la date du jour, pour que les écrans
- *   « maintenant » (tableau de bord manager, accueil) aient toujours des données en démo.
+ * - les 8 DERNIÈRES SEMAINES, générées à partir de la date du jour, pour que les écrans
+ *   « maintenant » et les indicateurs aient toujours des données en démo.
  * Les heures sont en UTC, comme dans l'API : 08:32 à Paris (hiver) = 07:32Z.
  */
 import type {
@@ -106,15 +106,15 @@ export const SESSIONS_LEA: WorkSession[] = [
 ];
 
 /**
- * Semaine en cours, générée à partir de la date du jour (jours ouvrés uniquement) :
- * - jours passés : journées complètes pour Léa, Omar, Inès et Karim ;
+ * Les 8 dernières semaines, générées à partir de la date du jour (jours ouvrés uniquement),
+ * pour que les écrans « maintenant » et les indicateurs (comparaison avec la période
+ * précédente) aient toujours des données en démo. La semaine fixe du 9/11 n'est pas regénérée.
+ * - jours passés : journées complètes de Léa, Omar, Inès et Karim, qui varient d'une semaine à l'autre ;
  * - aujourd'hui : Karim au bureau, Inès en télétravail, Omar en congé (voir ABSENCES),
  *   Léa n'a pas encore pointé (elle peut tester le bouton de pointage).
  */
-function semaineEnCours(maintenant = new Date()): WorkSession[] {
+function semainesRecentes(maintenant = new Date(), nbSemaines = 8): WorkSession[] {
   const aujourdhui = jourIso(maintenant);
-  const lundi = lundiDe(aujourdhui);
-  if (lundi <= "2026-11-09") return []; // la semaine fixe ci-dessus suffit
   const ouverte = (userId: string, jour: string, entree: string, mode: WorkMode = "BUREAU"): WorkSession[] => {
     const s = session(userId, jour, entree, null, mode);
     // Pas de session « en cours » qui commencerait dans le futur (démo tôt le matin)
@@ -122,19 +122,29 @@ function semaineEnCours(maintenant = new Date()): WorkSession[] {
   };
 
   const resultat: WorkSession[] = [];
-  for (let i = 0; i < 5; i++) {
-    const jour = ajouterJours(lundi, i);
-    if (jour > aujourdhui) break;
-    if (jour < aujourdhui) {
-      resultat.push(
-        session(IDS.lea, jour, "07:45", "11:30", i === 2 ? "REMOTE" : "BUREAU"),
-        session(IDS.lea, jour, "12:30", "16:05", i === 2 ? "REMOTE" : "BUREAU"),
-        session(IDS.omar, jour, "08:10", "16:30"),
-        session(IDS.ines, jour, "07:50", "16:00", i === 1 ? "REMOTE" : "BUREAU"),
-        session(IDS.karim, jour, "07:30", "16:45"),
-      );
-    } else {
-      resultat.push(...ouverte(IDS.karim, jour, "07:30"), ...ouverte(IDS.ines, jour, "07:45", "REMOTE"));
+  for (let w = 0; w < nbSemaines; w++) {
+    const lundi = ajouterJours(lundiDe(aujourdhui), -7 * w);
+    if (lundi === "2026-11-09") continue; // semaine fixe, définie plus haut
+    // Petites variations d'une semaine à l'autre, pour des graphiques réalistes
+    const sortieOmar = ["16:30", "16:10", "16:45", "15:50"][w % 4];
+    const sortieInes = ["16:00", "15:40", "16:20", "15:30"][w % 4];
+    const sortieKarim = w % 2 === 0 ? "16:45" : "16:15";
+
+    for (let i = 0; i < 5; i++) {
+      const jour = ajouterJours(lundi, i);
+      if (jour > aujourdhui) break;
+      if (jour < aujourdhui) {
+        resultat.push(
+          // Un mardi sur deux, Léa arrive en retard (après 09:15) : l'indicateur « retards » n'est pas vide
+          session(IDS.lea, jour, i === 1 && w % 2 === 0 ? "09:25" : "07:45", "11:30", i === 2 ? "REMOTE" : "BUREAU"),
+          session(IDS.lea, jour, "12:30", "16:05", i === 2 ? "REMOTE" : "BUREAU"),
+          session(IDS.omar, jour, "08:10", sortieOmar),
+          session(IDS.ines, jour, "07:50", sortieInes, i === 1 ? "REMOTE" : "BUREAU"),
+          session(IDS.karim, jour, "07:30", sortieKarim),
+        );
+      } else {
+        resultat.push(...ouverte(IDS.karim, jour, "07:30"), ...ouverte(IDS.ines, jour, "07:45", "REMOTE"));
+      }
     }
   }
   return resultat;
@@ -156,7 +166,7 @@ export const SESSIONS_EQUIPE: WorkSession[] = [
     session(IDS.ines, "2026-11-12", "07:58", "16:05"),
     session(IDS.ines, "2026-11-13", "07:45", "15:30"),
   ].map((s) => ({ ...s, user: resume(INES) })),
-  ...semaineEnCours().map((s) => ({ ...s, user: resume(PERSONNES[s.userId]) })),
+  ...semainesRecentes().map((s) => ({ ...s, user: resume(PERSONNES[s.userId]) })),
 ];
 
 /** Dernier pointage de Léa (POST /clock renvoie ce format) */
