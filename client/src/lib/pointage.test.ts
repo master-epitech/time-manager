@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkSession } from "@/lib/api";
-import { dureeSession, statutJour, totalMinutes } from "./pointage";
+import { dureeSession, sessionsDepuisEvenements, statutJour, totalMinutes } from "./pointage";
 
 const base: WorkSession = {
   userId: "u",
@@ -32,5 +32,37 @@ describe("pointage", () => {
     expect(statutJour("2026-11-12", [], "2026-11-14")).toBe("vide");
     expect(statutJour("2026-11-14", [], "2026-11-14")).toBe("non-travaille"); // samedi
     expect(statutJour("2026-11-16", [], "2026-11-14")).toBe("a-venir");
+  });
+});
+
+describe("sessions reconstituées à partir des pointages", () => {
+  const ev = (userId: string, type: "ENTREE" | "SORTIE", occurredAt: string, workMode: "BUREAU" | "REMOTE" = "BUREAU") => ({
+    id: `${userId}-${occurredAt}`,
+    userId,
+    type,
+    occurredAt,
+    workMode,
+    source: "WEB" as const,
+    status: "VALIDE" as const,
+  });
+  const maintenant = new Date("2026-11-27T12:00:00.000Z");
+
+  it("associe chaque entrée à la sortie suivante, par employé", () => {
+    const sessions = sessionsDepuisEvenements(
+      [
+        ev("a", "ENTREE", "2026-11-27T07:00:00.000Z"),
+        ev("b", "ENTREE", "2026-11-27T08:00:00.000Z", "REMOTE"),
+        ev("a", "SORTIE", "2026-11-27T11:00:00.000Z"),
+      ],
+      maintenant,
+    );
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((s) => s.userId === "a")).toMatchObject({ status: "COMPLETE", minutes: 240, workDate: "2026-11-27" });
+    expect(sessions.find((s) => s.userId === "b")).toMatchObject({ status: "OPEN", workMode: "REMOTE" });
+  });
+
+  it("marque incomplète une entrée sans sortie depuis plus de 16 h", () => {
+    const [s] = sessionsDepuisEvenements([ev("a", "ENTREE", "2026-11-26T07:00:00.000Z")], maintenant);
+    expect(s.status).toBe("INCOMPLETE");
   });
 });

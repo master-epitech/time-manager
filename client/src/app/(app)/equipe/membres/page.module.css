@@ -1,0 +1,132 @@
+.discret {
+  font-size: 13px;
+  color: var(--gris);
+}
+
+/* Compteurs : cliquables pour filtrer le tableau */
+.compteurs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--espace-3);
+}
+.compteur {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  min-height: var(--cible-min);
+  padding: var(--espace-3) var(--espace-4);
+  border: 1px solid var(--bordure);
+  border-left: 6px solid currentColor;
+  border-radius: var(--rayon-l);
+  background: var(--surface);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--ombre-carte);
+}
+.compteur strong {
+  font-size: 24px;
+  color: var(--encre);
+}
+.compteurActif {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.present {
+  color: var(--temps);
+}
+.teletravail {
+  color: var(--teletravail);
+}
+.conge {
+  color: var(--conges);
+}
+.absent {
+  color: var(--anomalie-texte);
+}
+
+.filtres {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(160px, 1fr);
+  gap: var(--espace-3);
+}
+@media (max-width: 720px) {
+  .filtres {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cadreTableau {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.tableau {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.tableau th,
+.tableau td {
+  padding: var(--espace-3) var(--espace-4);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--bordure-ligne);
+}
+.tableau thead th {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gris);
+  background: var(--lilas-teinte-legere);
+}
+.tableau tbody th {
+  font-weight: 400;
+}
+.tableau tbody th strong {
+  display: block;
+  font-weight: 600;
+}
+.tableau tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.statut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2);
+}
+.statutNeutre {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--demande-teinte);
+  color: var(--demande);
+  font-size: 13px;
+  font-weight: 600;
+}
+.secondaire {
+  font-size: 13px;
+  color: var(--gris);
+}
+.tableau tbody th .secondaire {
+  display: block;
+}
+.mono {
+  font-family: var(--police-mono);
+}
+.anomalies {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--anomalie-teinte);
+  color: var(--anomalie-texte);
+  font-weight: 700;
+}
