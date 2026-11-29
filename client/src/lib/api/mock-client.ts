@@ -361,7 +361,70 @@ export const mockClient: ApiClient = {
       return liste(Object.values(mocks.PROFILS));
     },
   },
+
+  perimetre: {
+    async clockEvents(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      // L'API stocke des pointages (entrée, sortie) : on les reconstitue à partir des sessions
+      const evenements = sessions
+        .filter((s) => membres.has(s.userId) && dansPeriode(s.workDate, f))
+        .flatMap((s) => {
+          const base = { userId: s.userId, user: s.user, teamId: s.teamId, workMode: s.workMode, source: "WEB" as const, status: "VALIDE" as const };
+          const entree: ClockEvent = { ...base, id: `${s.userId}-${s.entryAt}-E`, type: "ENTREE", occurredAt: s.entryAt };
+          if (!s.exitAt) return [entree];
+          return [entree, { ...base, id: `${s.userId}-${s.exitAt}-S`, type: "SORTIE" as const, occurredAt: s.exitAt }];
+        })
+        .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+      return paginer(evenements, f.page, f.pageSize);
+    },
+    async absences(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      // Une absence est retenue si elle chevauche la période demandée
+      const resultats = mocks.ABSENCES.filter(
+        (a) =>
+          membres.has(a.userId) &&
+          (!f.status || a.status === f.status) &&
+          (!f.to || a.startDate <= f.to) &&
+          (!f.from || a.endDate >= f.from),
+      );
+      return paginer(resultats, f.page, f.pageSize);
+    },
+    async anomalies(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      const resultats = mocks.ANOMALIES.filter(
+        (a) => membres.has(a.userId) && (!f.status || a.status === f.status) && dansPeriode(a.anomalyDate, f),
+      );
+      return paginer(resultats, f.page, f.pageSize);
+    },
+  },
 };
+
+/** Comptes du périmètre demandé, limités à ce que l'utilisateur connecté a le droit de voir */
+function membresDuPerimetre(teamId?: string): Set<string> {
+  const perimetre = equipesGerees(utilisateurConnecte());
+  if (teamId && perimetre && !perimetre.includes(teamId)) throw erreur(403, "FORBIDDEN");
+  return new Set(
+    utilisateurs
+      .filter((u) => (!teamId || u.teamId === teamId) && (!perimetre || perimetre.includes(u.teamId ?? "")))
+      .map((u) => u.id),
+  );
+}
+
+function dansPeriode(jour: string, f: { from?: string; to?: string }): boolean {
+  return (!f.from || jour >= f.from) && (!f.to || jour <= f.to);
+}
+
+/** Pagination identique à l'API : page_size limité à 100 */
+function paginer<T>(elements: T[], page = 1, pageSize = 20) {
+  const taille = Math.min(pageSize, 100);
+  return {
+    data: elements.slice((page - 1) * taille, page * taille),
+    meta: { page, pageSize: taille, total: elements.length, totalPages: Math.max(1, Math.ceil(elements.length / taille)) },
+  };
+}
 
 /** Remet les données factices dans leur état initial (utile pour les tests) */
 export function resetMockData(): void {
