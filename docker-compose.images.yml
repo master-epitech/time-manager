@@ -1,0 +1,19 @@
+# Lancement à partir des images publiées par la livraison continue (TM-33), sans reconstruire le code.
+#
+#   docker login ghcr.io                     # si les images sont privées (jeton GitHub, droit read:packages)
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
+#
+# TAG choisit la version : latest (par défaut, dernière version de main) ou sha-xxxxxxx.
+# IMAGE_PREFIX : ghcr.io/<organisation> (par défaut ghcr.io/master-epitech).
+
+services:
+  client:
+    image: ${IMAGE_PREFIX:-ghcr.io/master-epitech}/time-manager-client:${TAG:-latest}
+    build: !reset null
+    pull_policy: always
+
+  api:
+    image: ${IMAGE_PREFIX:-ghcr.io/master-epitech}/time-manager-api:${TAG:-latest}
+    build: !reset null
+    pull_policy: always

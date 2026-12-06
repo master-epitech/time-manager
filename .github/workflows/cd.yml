@@ -1,0 +1,109 @@
+# Livraison continue (TM-33)
+# Après chaque CI verte sur main, construit les images Docker de production et les publie
+# sur le GitHub Container Registry (ghcr.io). Installer une version revient alors à :
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
+#
+# Images publiées :
+#   ghcr.io/<organisation>/time-manager-client:<tag>
+#   ghcr.io/<organisation>/time-manager-api:<tag>     (dès que le code FastAPI existe)
+# Tags : sha-<7 caractères du commit> à chaque publication, et latest pour main.
+#
+# Lancement manuel possible (onglet Actions → CD → Run workflow) : publie le tag sha-… de la
+# branche choisie, sans toucher à latest.
+
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.event.workflow_run.head_branch || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Publication des images Docker
+    # Uniquement après une CI réussie sur un push (pas sur une pull request), ou en manuel
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      BRANCHE: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Noms et tags des images
+        id: meta
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"   # le registre exige des minuscules
+          echo "client=ghcr.io/${owner}/time-manager-client" >> "$GITHUB_OUTPUT"
+          echo "api=ghcr.io/${owner}/time-manager-api" >> "$GITHUB_OUTPUT"
+          echo "court=sha-${SHA::7}" >> "$GITHUB_OUTPUT"
+          if [ "$BRANCHE" = "main" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; else echo "latest=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f server/pyproject.toml ]; then echo "back=true" >> "$GITHUB_OUTPUT"; else echo "back=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion au GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image du front
+        uses: docker/build-push-action@v6
+        with:
+          context: client
+          file: client/Dockerfile.prod
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=/api/v1
+            NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}
+            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.client) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          cache-from: type=gha,scope=client
+          cache-to: type=gha,mode=max,scope=client
+
+      - name: Image de l'API
+        if: steps.meta.outputs.back == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          file: server/Dockerfile.prod
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.api }}:${{ steps.meta.outputs.court }}
+            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.api) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Récapitulatif
+        run: |
+          {
+            echo "### Images publiées"
+            echo "- \`${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}\`"
+            if [ "${{ steps.meta.outputs.back }}" = "true" ]; then echo "- \`${{ steps.meta.outputs.api }}:${{ steps.meta.outputs.court }}\`"; fi
+            if [ "${{ steps.meta.outputs.latest }}" = "true" ]; then echo "- tag \`latest\` mis à jour (main)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
