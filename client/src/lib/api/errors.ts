@@ -34,6 +34,8 @@ const MESSAGES: Record<string, string> = {
   RATE_LIMITED: "Trop de tentatives. Patientez quelques minutes avant de réessayer.",
   POINTAGE_ALREADY_OPEN: "Vous avez déjà pointé votre arrivée.",
   POINTAGE_NO_OPEN_SESSION: "Vous devez pointer votre arrivée avant votre départ.",
+  INVALID_CURRENT_PASSWORD: "Le mot de passe actuel est incorrect.",
+  PASSWORD_MANAGED_BY_MICROSOFT: "Votre connexion passe par Microsoft : le mot de passe se gère dans votre compte Microsoft.",
   EMAIL_DOMAIN_NOT_ALLOWED: "L'adresse email doit appartenir au domaine de l'entreprise.",
   EMAIL_ALREADY_USED: "Un compte existe déjà avec cette adresse email.",
   CONFLICT: "Cette action entre en conflit avec des données existantes.",

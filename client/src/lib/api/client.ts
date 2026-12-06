@@ -86,6 +86,8 @@ export interface ApiClient {
     login(credentials: LoginRequest): Promise<void>;
     logout(): Promise<void>;
     me(): Promise<MeContext>;
+    /** Changer son mot de passe (comptes avec mot de passe uniquement) */
+    changePassword(currentPassword: string, newPassword: string): Promise<void>;
   };
   clock: {
     /** Pointer une entrée ou une sortie ; le lieu est déduit du planning (R19) */
@@ -150,6 +152,8 @@ export const httpClient: ApiClient = {
       }
     },
     me: () => request("GET", "/auth/me"),
+    changePassword: (currentPassword, newPassword) =>
+      request("POST", "/auth/change-password", { body: { currentPassword, newPassword } }),
   },
   clock: {
     punch: (type) => request("POST", "/me/clock-events", { body: { type } }),

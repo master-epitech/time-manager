@@ -1,0 +1,108 @@
+.grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: var(--espace-5);
+  align-items: start;
+}
+
+.carte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-4);
+  padding: var(--espace-5);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--espace-2);
+}
+.titre {
+  font-size: 18px;
+  font-weight: 700;
+}
+.sousTitre {
+  font-size: 15px;
+  font-weight: 700;
+}
+.discret {
+  display: block;
+  font-size: 13px;
+  color: var(--gris);
+}
+.mono {
+  font-family: var(--police-mono);
+}
+
+/* Liste des informations : libellé à gauche, valeur à droite */
+.infos {
+  display: flex;
+  flex-direction: column;
+}
+.info {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 2fr;
+  gap: var(--espace-3);
+  padding: var(--espace-3) 0;
+  border-bottom: 1px solid var(--bordure-ligne);
+}
+.info:last-child {
+  border-bottom: none;
+}
+.info dt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gris);
+}
+.info dd {
+  font-weight: 500;
+}
+@media (max-width: 520px) {
+  .info {
+    grid-template-columns: 1fr;
+    gap: var(--espace-1);
+  }
+}
+
+.ligneMicrosoft {
+  display: flex;
+  gap: var(--espace-3);
+  padding: var(--espace-3) var(--espace-4);
+  border-radius: var(--rayon-m);
+  background: var(--lilas-teinte-legere);
+  color: var(--lilas-hover);
+}
+.ligneMicrosoft strong {
+  display: block;
+  color: var(--encre);
+}
+
+.formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+  padding-top: var(--espace-4);
+  border-top: 1px solid var(--bordure-ligne);
+}
+.erreur,
+.succes {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  padding: var(--espace-3);
+  border-radius: var(--rayon-m);
+  font-weight: 600;
+}
+.erreur {
+  background: var(--anomalie-teinte);
+  color: var(--anomalie-texte);
+}
+.succes {
+  background: var(--lilas-teinte);
+  color: var(--lilas-hover);
+}
