@@ -51,6 +51,11 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
+      # Next.js génère les types des routes (LayoutProps, PageProps…) dans .next/ :
+      # absents d'un dépôt fraîchement cloné, ils doivent être créés avant tsc
+      - name: Génération des types de routes (Next.js)
+        run: npx next typegen
+
       - name: Vérification des types (TypeScript)
         run: npx tsc --noEmit
 
