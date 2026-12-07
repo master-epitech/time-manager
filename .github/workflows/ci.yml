@@ -1,0 +1,189 @@
+# Intégration continue (TM-29, TM-30)
+# Lancée à chaque pull request et à chaque push sur dev et main.
+# Une PR ne doit être mergée que si tous les contrôles sont verts.
+#
+# - Front  : lint (ESLint), types (TypeScript), tests (Vitest), build de production
+# - Docker : validité du docker-compose et build de l'image de production du front
+# - Back   : lint (Ruff) et tests (pytest), dès que le code FastAPI existe dans server/
+# - Version : VERSION au format X.Y.Z ; sur une PR vers main, version supérieure à celle de main (TM-108)
+
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# Une nouvelle exécution sur la même branche annule la précédente (gain de temps)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Droits minimum : la CI ne fait que lire le code
+permissions:
+  contents: read
+
+jobs:
+  front:
+    name: Front · lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      # Même version de npm que l'équipe (le npm 10 de Node 22 refuse notre package-lock)
+      - name: npm 11
+        run: npm install -g npm@11.6.1
+
+      - name: Installation des dépendances
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      # Next.js génère les types des routes (LayoutProps, PageProps…) dans .next/ :
+      # absents d'un dépôt fraîchement cloné, ils doivent être créés avant tsc
+      - name: Génération des types de routes (Next.js)
+        run: npx next typegen
+
+      - name: Vérification des types (TypeScript)
+        run: npx tsc --noEmit
+
+      - name: Tests (Vitest)
+        run: npm test
+
+      - name: Build de production
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+          NEXT_PUBLIC_API_URL: /api/v1
+          NEXT_PUBLIC_API_MOCK: "true"
+
+  docker:
+    name: Docker · compose et image du front
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Contrôle sauté tant que les fichiers Docker sont vides
+      - name: Fichiers Docker présents ?
+        id: presence
+        run: |
+          if [ -s docker-compose.yml ] && [ -s client/Dockerfile.prod ]; then
+            echo "actif=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::docker-compose.yml ou client/Dockerfile.prod vide : contrôle Docker sauté"
+            echo "actif=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validité du docker-compose (prod et dev)
+        if: steps.presence.outputs.actif == 'true'
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+          if [ -f docker-compose.images.yml ]; then
+            docker compose -f docker-compose.yml -f docker-compose.images.yml config --quiet
+          fi
+
+      - name: Build de l'image de production du front
+        if: steps.presence.outputs.actif == 'true'
+        run: docker build -f client/Dockerfile.prod -t time-manager-client:ci client
+
+  back:
+    name: Back · lint et tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    # Les tests créent leur propre base (time_manager_test) sur ce PostgreSQL ; Redis est simulé (fakeredis)
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: timemanager
+          POSTGRES_PASSWORD: timemanager
+          POSTGRES_DB: timemanager
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U timemanager"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Contrôle sauté tant que le projet FastAPI n'existe pas (pas de pyproject.toml)
+      - name: Code du back présent ?
+        id: presence
+        run: |
+          if [ -f pyproject.toml ]; then
+            echo "actif=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::server/pyproject.toml absent : contrôles du back sautés"
+            echo "actif=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: astral-sh/setup-uv@v5
+        if: steps.presence.outputs.actif == 'true'
+        with:
+          version: "0.5.11"
+
+      - name: Installation des dépendances
+        if: steps.presence.outputs.actif == 'true'
+        run: uv sync
+
+      - name: Lint (Ruff)
+        if: steps.presence.outputs.actif == 'true'
+        run: uv run --with ruff ruff check .
+
+      - name: Tests (pytest)
+        if: steps.presence.outputs.actif == 'true'
+        # Code 5 = aucun test trouvé : accepté tant que les premiers tests ne sont pas écrits
+        run: uv run --with pytest pytest || [ $? -eq 5 ]
+
+  version:
+    name: Version · format X.Y.Z et hausse vers main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Format (semver X.Y.Z)
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          if ! [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error file=VERSION::VERSION invalide : « $v » (attendu X.Y.Z, voir docs/deploiement.md)"
+            exit 1
+          fi
+          echo "Version : $v"
+
+      # Une livraison sur main (donc en production) doit augmenter la version : la CD crée
+      # alors le tag vX.Y.Z, la release et déploie ; sans hausse, rien ne serait livré
+      - name: Version supérieure à celle de main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          git fetch --quiet --depth=1 origin main
+          base=$(git show FETCH_HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -z "$base" ]; then
+            echo "::notice::Pas encore de VERSION sur main : première version $v"
+          elif [ "$v" != "$base" ] && [ "$(printf '%s\n' "$base" "$v" | sort -V | tail -n1)" = "$v" ]; then
+            echo "Version $base → $v"
+          else
+            echo "::error file=VERSION::VERSION ($v) doit être supérieure à celle de main ($base)"
+            exit 1
+          fi
