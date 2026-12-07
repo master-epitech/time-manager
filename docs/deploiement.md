@@ -107,32 +107,46 @@ deux environnements, 0 €. Les offres gratuites changent souvent : vérifier av
 GitHub Student Pack : le crédit DigitalOcean a disparu (août 2026) ; le pack offre encore Azure
 (ci-dessus) et un nom de domaine `.me` ou `.tech` gratuit un an, utile pour le HTTPS.
 
-**Choix proposé : Oracle Cloud Always Free**, seule offre gratuite sans limite de durée avec assez
-de mémoire : une VM `VM.Standard.A1.Flex` (1 OCPU, 6 Go) pour la préproduction, une pour la
-production, dans une région UE (Paris, Marseille ou Francfort). **Plan B : Azure for Students** (sans
-carte, processeur x64), le temps du crédit.
+**Choix retenu : Azure for Students.** L'inscription Oracle a été refusée à la dernière étape (contrôle
+anti-fraude) ; Azure for Students s'active avec le compte Epitech, sans carte (100 $ pour 12 mois).
+
+Ce que permet l'abonnement (vérifié le 07/12/2026 avec `az`) :
+
+- Régions autorisées : `switzerlandnorth`, `norwayeast`, `austriaeast`, `germanywestcentral`,
+  `spaincentral` (aucune en France).
+- Petites VM proposées : seulement `Standard_B2ats_v2` (2 vCPU, 1 Go) et `Standard_B2als_v2` (2 vCPU,
+  4 Go), en `austriaeast` et `spaincentral`. La B1s (750 h gratuites) n'est proposée dans aucune
+  région autorisée.
+- Quota : 6 vCPU par région.
+- Prix (API publique Azure, Linux) : B2ats_v2 ≈ 7,90 $/mois en Autriche, 8,90 $ en Espagne ; B2als_v2
+  ≈ 31,50 $ / 35,70 $ ; IP publique statique ≈ 3,65 $/mois.
+
+Plan retenu (option A) : **deux VM `B2ats_v2` en `austriaeast`**, `tm-preprod` et `tm-prod`, Ubuntu
+24.04, Docker et 2 Go de swap (la stack mesurée prend environ 650 Mo en mode dev), soit
+25 à 28 $/mois au total : le crédit tient environ 3,5 à 4 mois. Arrêter (désallouer) la préproduction
+quand elle ne sert pas réduit la facture. Option B : une seule `B2als_v2` (4 Go) pour les deux
+environnements, environ 37 $/mois.
 
 Ce que ce choix implique :
 
-- Images ARM : variable du dépôt `IMAGE_PLATFORMS=linux/amd64,linux/arm64`. Le build arm64 passe par
-  l'émulation (QEMU), plus lente ; le dépôt étant public, les runners GitHub `ubuntu-24.04-arm`
-  (gratuits) permettraient un build natif si la durée devient gênante.
-- Pare-feu : ouvrir 22, 80 et 443 dans la « security list » Oracle (et vérifier le pare-feu de l'image Ubuntu).
-- Rester actif : se connecter à la console Oracle au moins une fois par mois (compte inactif 30 jours
-  considéré comme abandonné).
+- Processeur x64 : `IMAGE_PLATFORMS` reste à sa valeur par défaut (`linux/amd64`).
+- Ouvrir 80 et 443 (règles du groupe de sécurité réseau de chaque VM).
+- Une alerte de budget (20 $/mois) pour suivre la consommation du crédit.
 - HTTPS (ticket à part) : un domaine du Student Pack (`app.` et `preprod.`) ou `<ip>.sslip.io`,
   avec un certificat Let's Encrypt.
 
 Mise en place :
 
-1. Créer le compte Oracle Cloud (région UE) et les deux VM ; installer Docker et préparer chaque
-   serveur (section « Préparer un serveur »).
-2. Dans GitHub : environnements `preprod` et `production` avec leurs secrets `DEPLOY_*`, variable
-   `IMAGE_PLATFORMS`.
-3. Merger sur `dev` : la préproduction se déploie ; PR `dev` → `main` avec `VERSION` augmentée : la
+1. Azure CLI (`uv tool install --python 3.12 --prerelease allow azure-cli`), puis `az login`.
+2. Créer le groupe de ressources et les deux VM (cloud-init : Docker, swap, utilisateur `deploy`),
+   ouvrir 80 et 443.
+3. Préparer chaque serveur (section « Préparer un serveur ») et renseigner les secrets `DEPLOY_*`
+   des environnements GitHub `preprod` et `production`.
+4. Merger sur `dev` : la préproduction se déploie ; PR `dev` → `main` avec `VERSION` augmentée : la
    production se déploie.
 
 Sources (consultées le 07/12/2026) :
+[Prix Azure (API publique)](https://prices.azure.com/api/retail/prices),
 [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm),
 [Oracle FAQ](https://www.oracle.com/cloud/free/faq/),
 [Azure for Students](https://azure.microsoft.com/en-us/free/students/),
