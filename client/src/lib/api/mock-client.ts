@@ -41,6 +41,9 @@ function utilisateurConnecte(): MeContext {
   return me;
 }
 
+/** Mots de passe changés pendant la session ; sans changement, tout mot de passe non vide est accepté */
+const motsDePasse = new Map<string, string>();
+
 const liste = <T>(data: T[]) => ({ data });
 
 /* ---------- Règles de gestion des comptes (mêmes règles que le back) ---------- */
@@ -122,7 +125,10 @@ export const mockClient: ApiClient = {
     async login({ email, password }) {
       await attendre();
       const compte = COMPTES[email.trim().toLowerCase()];
-      if (!compte || !password) throw erreur(401, "INVALID_CREDENTIALS");
+      const motDePasse = compte && motsDePasse.get(compte.user.id);
+      if (!compte || !password || (motDePasse !== undefined && password !== motDePasse)) {
+        throw erreur(401, "INVALID_CREDENTIALS");
+      }
       setToken(`mock-${compte.user.id}`);
     },
     async logout() {
@@ -131,6 +137,21 @@ export const mockClient: ApiClient = {
     async me() {
       await attendre();
       return utilisateurConnecte();
+    },
+    async changePassword(actuel, nouveau) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      if (user.authProvider === "MICROSOFT") throw erreur(409, "PASSWORD_MANAGED_BY_MICROSOFT");
+      const attendu = motsDePasse.get(user.id);
+      if (!actuel || (attendu !== undefined && actuel !== attendu)) throw erreur(400, "INVALID_CURRENT_PASSWORD");
+      // Règle de sécurité : 12 caractères minimum, différent de l'ancien
+      if (nouveau.length < 12) {
+        throw erreur(400, "VALIDATION_ERROR", [{ field: "newPassword", message: "12 caractères minimum." }]);
+      }
+      if (nouveau === actuel) {
+        throw erreur(400, "VALIDATION_ERROR", [{ field: "newPassword", message: "Choisissez un mot de passe différent de l'actuel." }]);
+      }
+      motsDePasse.set(user.id, nouveau);
     },
   },
 
