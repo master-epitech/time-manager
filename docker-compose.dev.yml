@@ -2,7 +2,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 # - le front tourne en « npm run dev » avec rechargement automatique (code monté depuis le PC) ;
 # - la base (5432) et Redis (6379) sont accessibles depuis le PC (DBeaver, pgAdmin, tests…) ;
-# - l'API (profil « back ») tourne avec --reload.
+# - l'API tourne avec --reload (code de server/ monté depuis le PC).
 
 services:
   db:

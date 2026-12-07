@@ -23,7 +23,6 @@ if it is missing, build, wait until the database and Redis are ready, and print 
 ./start.sh                 # development: hot reload, Postgres on 5432 and Redis on 6379
 ./start.sh prod            # production build
 ./start.sh images          # production from the images published on ghcr.io
-./start.sh --back          # also start the FastAPI service (once its code exists)
 ./start.sh --logs          # follow the logs after starting (Ctrl+C leaves the app running)
 
 ./stop.sh                  # stop everything, keep the database and Redis data
@@ -44,9 +43,9 @@ Open http://localhost:8080. The proxy sends `/api` to FastAPI and everything els
 Next.js. The database is created on first start from `server/db/trinity_market_db-4.sql`
 (26 tables + demo data); `./stop.sh --reset` (or `docker compose down -v`) wipes it.
 
-The front uses mock data while `NEXT_PUBLIC_API_MOCK=true`. The FastAPI service is in the
-`back` profile: `./start.sh --back` starts it and, in development, sets the demo passwords
-(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs.
+`./start.sh` also starts the FastAPI service and, in development, sets the demo passwords
+(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front still
+uses mock data while `NEXT_PUBLIC_API_MOCK=true`.
 
 ## Twin repositories
 
