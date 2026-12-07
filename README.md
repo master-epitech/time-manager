@@ -12,8 +12,22 @@ proxy/    nginx reverse proxy config: /api -> server, / -> client
 ```
 
 Each service gets a `Dockerfile.dev` and a `Dockerfile.prod`; `docker-compose.yml`
-runs production, `docker-compose.dev.yml` is the development override. The files are
-in place and empty: the DevOps part is written by hand, step by step.
+runs production, `docker-compose.dev.yml` is the development override.
+
+## Run with Docker
+
+```
+cp .env.example .env          # optional: the same values are used by default
+docker compose up --build                                               # production
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build  # development
+```
+
+Open http://localhost:8080. The proxy sends `/api` to FastAPI and everything else to
+Next.js. The database is created on first start from `server/db/trinity_market_db-4.sql`
+(26 tables + demo data); `docker compose down -v` wipes it.
+
+The front uses mock data while `NEXT_PUBLIC_API_MOCK=true`. The FastAPI service is in the
+`back` profile until its code exists: add `--profile back` to start it.
 
 ## Twin repositories
 

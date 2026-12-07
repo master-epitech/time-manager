@@ -4,6 +4,9 @@ WORKDIR /app
 
 RUN chown node:node /app
 
+# Même version de npm que l'équipe : le npm 10 fourni avec Node 22 refuse notre package-lock
+RUN npm install -g npm@11.6.1
+
 USER node
 
 COPY --chown=node:node package.json package-lock.json ./
