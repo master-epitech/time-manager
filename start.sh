@@ -6,7 +6,7 @@
 #   ./start.sh images     production à partir des images publiées sur ghcr.io (TM-33)
 #
 # Options :
-#   --back       lance aussi l'API FastAPI (profil « back »)
+#   --back       lance aussi l'API FastAPI (profil « back ») ; en dev, active les comptes de démo
 #   --logs       suit les journaux après le démarrage (Ctrl+C pour quitter, l'application continue)
 #   -h, --help   affiche cette aide
 set -euo pipefail
@@ -102,6 +102,17 @@ if [ -n "$("${compose[@]}" ps -q --status restarting --status exited)" ]; then
   echec
 fi
 
+# En dev, mots de passe des comptes de démonstration : le SQL de référence ne contient que des
+# placeholders. Relançable sans risque (remet seulement MotDePasse!2026 sur les comptes existants).
+seed=false
+if $back && [ "$mode" = dev ]; then
+  if "${compose[@]}" exec -T api python -m scripts.seed_dev >/dev/null; then
+    seed=true
+  else
+    echo "Attention : comptes de démonstration non initialisés (voir server/README.md)." >&2
+  fi
+fi
+
 # Port réellement publié par le proxy (PROXY_PORT du shell ou de .env, 8080 par défaut)
 published=$("${compose[@]}" port proxy 80 2>/dev/null || true)
 port=${published##*:}
@@ -112,6 +123,10 @@ echo "Time Manager est lancé (mode $mode) :"
 echo "  Application   http://localhost:$port"
 if $back; then
   echo "  API           http://localhost:$port/api/v1"
+  echo "  Documentation http://localhost:$port/api/docs"
+fi
+if $seed; then
+  echo "  Comptes       ceux de server/README.md, mot de passe MotDePasse!2026"
 fi
 if [ "$mode" = dev ]; then
   echo "  PostgreSQL    localhost:5432"

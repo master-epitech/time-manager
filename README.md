@@ -45,8 +45,8 @@ Next.js. The database is created on first start from `server/db/trinity_market_d
 (26 tables + demo data); `./stop.sh --reset` (or `docker compose down -v`) wipes it.
 
 The front uses mock data while `NEXT_PUBLIC_API_MOCK=true`. The FastAPI service is in the
-`back` profile: `./start.sh --back` starts it, then `docker compose exec api python -m
-scripts.seed_dev` sets the demo passwords (see `server/README.md`).
+`back` profile: `./start.sh --back` starts it and, in development, sets the demo passwords
+(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs.
 
 ## Twin repositories
 

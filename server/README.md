@@ -12,8 +12,10 @@ Prérequis : Docker Desktop. Depuis la racine du dépôt :
 
 ```bash
 ./start.sh --back
-docker compose exec api python -m scripts.seed_dev
 ```
+
+En mode dev, le script lance aussi `scripts.seed_dev` (mots de passe des comptes de démo).
+En prod (`./start.sh prod --back`), le lancer à la main : `docker compose exec api python -m scripts.seed_dev`.
 
 - API : http://localhost:8080/api/v1
 - Documentation interactive : http://localhost:8080/api/docs
