@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { EcranAVenir, PageHeader } from "@/components/layout";
+import { MembresEquipe } from "./MembresEquipe";
 
-export const metadata: Metadata = { title: "Membres de l'équipe · Time Manager" };
+export const metadata: Metadata = { title: "Mon équipe · Time Manager" };
 
+/** Tableau de bord manager : présence et heures de l'équipe (TM-78, maquette 03) */
 export default function MembresPage() {
-  return (
-    <>
-      <PageHeader titre="Membres de l'équipe" sousTitre="Présence et heures de la semaine" />
-      <EcranAVenir maquette="03 · Équipe · Membres" />
-    </>
-  );
+  return <MembresEquipe />;
 }

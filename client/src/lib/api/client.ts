@@ -42,6 +42,17 @@ export type NewCorrection = {
   anomalyId?: Uuid;
 };
 
+/** Filtres des listes « d'un périmètre » (équipe ou département) : pointages, absences, anomalies */
+export type FiltresPerimetre = {
+  teamId?: Uuid;
+  departmentId?: Uuid;
+  from?: IsoDate;
+  to?: IsoDate;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+};
+
 /** Filtres de la liste des comptes (GET /users) ; un filtre vide est ignoré */
 export type FiltresUtilisateurs = {
   q?: string;
@@ -144,6 +155,12 @@ export interface ApiClient {
   profiles: {
     list(): Promise<ListResponse<Profile>>;
   };
+  /** Données d'une équipe ou d'un département (vues manager, RH, direction) */
+  perimetre: {
+    clockEvents(filtres: FiltresPerimetre): Promise<ListResponse<ClockEvent>>;
+    absences(filtres: FiltresPerimetre): Promise<ListResponse<Absence>>;
+    anomalies(filtres: FiltresPerimetre): Promise<ListResponse<Anomaly>>;
+  };
 }
 
 const periodeQuery = ({ from, to }: Periode) => ({ date_from: from, date_to: to });
@@ -224,4 +241,23 @@ export const httpClient: ApiClient = {
   profiles: {
     list: () => request("GET", "/profiles"),
   },
+  perimetre: {
+    clockEvents: (f) => request("GET", "/clock-events", { query: perimetreQuery(f) }),
+    absences: (f) => request("GET", "/absences", { query: perimetreQuery(f) }),
+    anomalies: (f) => request("GET", "/anomalies", { query: perimetreQuery(f) }),
+  },
 };
+
+/** Paramètres communs des routes « d'un périmètre » (scope déduit du filtre fourni) */
+function perimetreQuery(f: FiltresPerimetre) {
+  return {
+    scope: f.teamId ? "TEAM" : f.departmentId ? "DEPARTMENT" : "ALL",
+    team_id: f.teamId,
+    department_id: f.departmentId,
+    date_from: f.from,
+    date_to: f.to,
+    status: f.status,
+    page: f.page,
+    page_size: f.pageSize,
+  };
+}
