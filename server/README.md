@@ -4,22 +4,20 @@ Backend de l'application de gestion du temps **Trinity Market**.
 103 endpoints, FastAPI, PostgreSQL 16, Redis, JWT et connexion Microsoft.
 
 > Service `server/` du monorepo Time Manager (Epitech T-DEV-700).
-> Le proxy nginx route `/api` vers ce service. Toutes les commandes ci-dessous
-> se lancent depuis ce dossier (`server/`).
+> Le proxy nginx route `/api` vers ce service (préfixe retiré : `/api/v1/x` → `/v1/x`).
 
 ## Démarrage
 
-Prérequis : Docker Desktop.
+Prérequis : Docker Desktop. Depuis la racine du dépôt :
 
 ```bash
-cp .env.example .env
-docker compose up -d --build
+./start.sh --back
 docker compose exec api python -m scripts.seed_dev
 ```
 
-- API : http://localhost:8000/v1
-- Documentation interactive : http://localhost:8000/docs
-- Schéma OpenAPI : http://localhost:8000/openapi.json
+- API : http://localhost:8080/api/v1
+- Documentation interactive : http://localhost:8080/api/docs
+- Schéma OpenAPI : http://localhost:8080/api/openapi.json
 
 Le schéma de référence `db/trinity_market_db-4.sql` est monté tel quel dans
 PostgreSQL au premier démarrage. Il n'est jamais modifié par l'application.
@@ -43,7 +41,7 @@ sont des placeholders.
 
 ## Tests
 
-PostgreSQL et Redis doivent tourner (`docker compose up -d db redis`).
+PostgreSQL doit tourner sur localhost:5432 (`./start.sh` à la racine l'expose en mode dev). Depuis `server/` :
 
 ```bash
 uv sync
@@ -85,5 +83,5 @@ Guide pas à pas (portail, variables, liaison, dépannage) :
 - Les sessions vivent dans Redis (seul le hash du refresh token est stocké).
   **Redis indisponible = authentification fermée** (`503`), comportement volontaire.
 - `POST /v1/auth/logout` révoque réellement le token et son refresh token.
-- Réinitialiser la base : `docker compose down -v && docker compose up -d`.
+- Réinitialiser la base : `./stop.sh --reset` à la racine, puis `./start.sh --back` et `seed_dev`.
 - Variables : voir `.env.example`.

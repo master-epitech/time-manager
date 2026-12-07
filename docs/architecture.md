@@ -91,7 +91,7 @@ sequenceDiagram
     N->>F: transmet
     F-->>E: page d'accueil (bouton « Entrée »)
     E->>N: POST /api/v1/me/clock-events {type: "ENTREE"}<br/>Authorization: Bearer jeton
-    N->>A: transmet (chemin inchangé)
+    N->>A: transmet /v1/me/clock-events (préfixe /api retiré)
     A->>A: vérifie le jeton et le profil
     A->>DB: enregistre le pointage (heure du serveur)
     DB-->>A: OK (ou refus : double pointage)

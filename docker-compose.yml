@@ -42,15 +42,21 @@ services:
       retries: 10
     networks: [back]
 
-  # API FastAPI : profil « back », activé quand le code existe (sinon le build échouerait)
+  # API FastAPI : profil « back » (./start.sh --back) tant que le front tourne sur les données factices
   api:
     profiles: ["back"]
     build:
       context: ./server
       dockerfile: Dockerfile.prod
     restart: unless-stopped
+    # Toutes les variables du .env (JWT_SECRET, MS_AUTH_MODE…) ; facultatif, l'API a des valeurs par défaut
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://timemanager:timemanager@db:5432/timemanager}
+      # Construite à partir des valeurs de la base (prioritaire sur le .env) : pilote psycopg 3,
+      # et un ancien DATABASE_URL en postgresql:// dans un .env existant n'a plus d'effet
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-timemanager}:${POSTGRES_PASSWORD:-timemanager}@db:5432/${POSTGRES_DB:-timemanager}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     depends_on:
       db:
