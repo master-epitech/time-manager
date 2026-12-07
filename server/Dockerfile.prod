@@ -22,4 +22,4 @@ COPY --from=build /opt/venv /opt/venv
 COPY --from=build --chown=api:api /app /app
 USER api
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api", "--workers", "2", "--proxy-headers"]

@@ -1,0 +1,268 @@
+================================================================================
+ TIME MANAGER API - CONFIGURATION MICROSOFT (ENTRA ID)
+ Backend FastAPI - Trinity Market
+ Derniere mise a jour : 7 decembre 2026
+================================================================================
+
+Trois choses sont necessaires :
+
+  1. une app registration dans Entra ID ;
+  2. cinq variables d'environnement ;
+  3. un microsoft_oid lie par compte.
+
+Le reste est deja code : echange du code, validation de l'id_token, lookup par
+oid, liaison de compte. Ce document decrit uniquement ce que TOI tu dois faire.
+
+
+================================================================================
+ 1. CREER L'APP REGISTRATION (environ 10 minutes)
+================================================================================
+
+Aller sur : https://entra.microsoft.com
+Menu      : App registrations > New registration
+
+Champs :
+
+  Name                    : Time Manager API
+  Supported account types : Single tenant
+                            (le plus sur : seuls les comptes du tenant passent)
+  Redirect URI            : plateforme "Single-page application"
+                            URI : http://localhost:3000/auth/callback
+
+Ensuite, dans l'application creee :
+
+  1. Overview
+     Copier "Application (client) ID"  -> MS_CLIENT_ID
+     Copier "Directory (tenant) ID"    -> MS_TENANT_ID
+
+  2. Certificates & secrets > New client secret
+     Copier la VALEUR du secret (pas l'ID) -> MS_CLIENT_SECRET
+     Uniquement necessaire si la plateforme est "Web".
+     En "Single-page application", Azure interdit le secret : laisser vide.
+
+  3. API permissions > Microsoft Graph > Delegated permissions
+     Ajouter : openid, profile, email, User.Read
+     Cliquer "Grant admin consent" si le tenant l'exige.
+
+  4. Authentication
+     Verifier que le redirect URI est EXACTEMENT celui du frontend,
+     slash final compris.
+
+  SPA ou Web ?
+
+    - Single-page application : pas de secret. Le backend echange le code
+      en client public avec PKCE. MS_CLIENT_SECRET reste vide.
+    - Web : secret obligatoire. Recommande pour un backend qui echange le
+      code (client confidentiel). C'est le choix le plus solide.
+
+    Les deux fonctionnent avec le code actuel.
+
+
+================================================================================
+ 2. VARIABLES D'ENVIRONNEMENT
+================================================================================
+
+Dans .env (ou dans le service "api" de docker-compose.yml) :
+
+  MS_AUTH_MODE=real
+  MS_CLIENT_ID=<application (client) id>
+  MS_TENANT_ID=<directory (tenant) id>       # ou "common" en multi-tenant
+  MS_REDIRECT_URI=http://localhost:3000/auth/callback
+  MS_CLIENT_SECRET=<secret>                  # vide si plateforme SPA
+
+  # Pour un vrai deploiement :
+  ENV=production
+  JWT_SECRET=<chaine aleatoire de 32+ octets, ne commencant pas par "dev-">
+  CORS_ORIGINS=http://localhost:3000
+
+Apres modification de .env, redemarrer les conteneurs :
+
+  docker compose up -d
+
+Le conteneur ne relit pas .env a chaud.
+
+Note : les tests forcant MS_AUTH_MODE=fake dans tests/conftest.py, passer en
+"real" ne casse pas la suite de tests.
+
+
+================================================================================
+ 3. LIER UN COMPTE (obligatoire avec le jeu de demo)
+================================================================================
+
+Les microsoft_oid du seed sont des placeholders (00000000-...). Aucun ne
+correspond a un vrai compte Microsoft. Une premiere connexion Microsoft repond
+donc :
+
+  403 AUTH_MICROSOFT_NOT_LINKED
+
+Parcours de liaison :
+
+  1. POST /v1/auth/login
+     Body : { "email": "...", "password": "..." }
+     -> accessToken + refreshToken
+
+  2. Frontend : redirection vers l'URL d'autorisation Microsoft (voir section 5)
+     Retour sur /auth/callback avec ?code=...&state=...
+
+  3. POST /v1/auth/microsoft/link
+     Header : Authorization: Bearer <accessToken>
+     Body   : {
+                "code": "<code>",
+                "redirectUri": "http://localhost:3000/auth/callback",
+                "state": "<state>",
+                "codeVerifier": "<verifier PKCE>"
+              }
+     -> 204 : le microsoft_oid reel est enregistre sur le compte
+
+  4. POST /v1/auth/logout
+
+  5. POST /v1/auth/microsoft
+     Body : le meme code flow
+     -> 200 { accessToken, refreshToken, tokenType, expiresIn }
+
+Alternative administrateur : creer le compte avec microsoftOid deja renseigne
+via POST /v1/users, si l'oid est connu a l'avance.
+
+
+================================================================================
+ 4. VERIFIER QUE LA CONFIGURATION EST LUE
+================================================================================
+
+  curl -s http://localhost:8000/v1/auth/microsoft/config | python -m json.tool
+
+Reponse attendue :
+
+  {
+    "clientId": "...",
+    "tenantId": "...",
+    "redirectUri": "http://localhost:3000/auth/callback",
+    "scopes": ["openid", "profile", "email", "User.Read"],
+    "emailDomain": "trinity-market.example",
+    "authorizationEndpoint": "https://login.microsoftonline.com/<tenant>/oauth2/v2.0/authorize"
+  }
+
+Si clientId est vide : la variable n'est pas arrivee dans le conteneur.
+
+
+================================================================================
+ 5. URL D'AUTORISATION (construite par le frontend)
+================================================================================
+
+  https://login.microsoftonline.com/<tenantId>/oauth2/v2.0/authorize
+    ?client_id=<MS_CLIENT_ID>
+    &response_type=code
+    &redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback
+    &response_mode=query
+    &scope=openid%20profile%20email%20User.Read
+    &state=<valeur aleatoire>
+    &code_challenge=<BASE64URL(SHA256(verifier))>
+    &code_challenge_method=S256
+
+Le frontend conserve le "verifier" et l'envoie au backend avec le code dans
+POST /v1/auth/microsoft (ou /link).
+
+Le backend, lui, fait :
+
+  - echange du code sur /oauth2/v2.0/token (avec client_secret si fourni) ;
+  - telechargement des cles JWKS du tenant ;
+  - validation de la signature, de aud, iss, exp et tid ;
+  - lookup du compte par microsoft_oid, jamais par email.
+
+Si aucun compte n'est lie : 403 AUTH_MICROSOFT_NOT_LINKED.
+Si le tid ne correspond pas au tenant configure : 403 AUTH_MICROSOFT_TENANT_MISMATCH.
+
+
+================================================================================
+ 6. PIEGES CLASSIQUES
+================================================================================
+
+  * Redirect URI non identique
+    Portail, MS_REDIRECT_URI et frontend doivent etre identiques au caractere
+    pres, slash final compris. Sinon : AADSTS50011.
+
+  * SPA contre Web
+    Une app "Single-page application" ne peut pas utiliser de secret.
+    Une app "Web" en exige un. Ne melange pas les deux plateformes.
+
+  * Tenant "common" contre GUID
+    Avec un GUID, seuls les comptes de ce tenant passent, et le code verifie
+    que le tid de l'id_token correspond.
+    Avec "common", n'importe quel compte Microsoft peut tenter : le lookup par
+    oid reste le verrou.
+
+  * Compte ecole
+    Un compte Microsoft d'ecole ne donne pas forcement le droit de creer une
+    app registration dans le tenant Epitech. Si le bouton "New registration"
+    est grise, creer un tenant Azure personnel gratuit et utiliser ce compte
+    Microsoft pour la demo. La liaison par oid fonctionne pareil.
+
+  * state
+    Il est transmis au backend mais valide cote frontend. Le backend s'appuie
+    sur PKCE et sur la validation cryptographique de l'id_token.
+    Pour un niveau production, faire emettre le state par le backend.
+
+  * CORS
+    L'origine du frontend doit figurer dans CORS_ORIGINS, sinon l'appel
+    POST /v1/auth/microsoft echoue avant meme d'atteindre Microsoft.
+
+  * Mode fake
+    MS_AUTH_MODE=fake est refuse au demarrage si ENV=production.
+    Le code "fake:<oid>" n'existe que pour les tests et la demo sans Azure.
+
+  * Secret
+    Ne jamais coller le secret dans un chat, un ticket ou un commit.
+    Il va dans .env, deja ignore par Git.
+
+
+================================================================================
+ 7. DEPANNAGE PAR CODE D'ERREUR
+================================================================================
+
+  AADSTS50011   redirect_uri mismatch
+                -> URI non identique entre portail, .env et frontend.
+
+  AADSTS7000215 invalid client secret
+                -> MS_CLIENT_SECRET vide alors que la plateforme est "Web",
+                   ou secret expire/copie partiellement.
+
+  AADSTS65001   consent required
+                -> ajouter les permissions et cliquer "Grant admin consent".
+
+  AADSTS50020   user account from another identity provider
+                -> le compte n'appartient pas au tenant (mode single tenant).
+
+  403 AUTH_MICROSOFT_NOT_LINKED
+                -> le flux Microsoft a reussi, mais aucun compte Time Manager
+                   ne porte cet oid. Faire la liaison (section 3).
+
+  403 AUTH_MICROSOFT_TENANT_MISMATCH
+                -> l'id_token vient d'un autre tenant que MS_TENANT_ID.
+
+  403 AUTH_MICROSOFT_INVALID_ISSUER
+                -> l'emetteur de l'id_token n'est pas un emetteur Microsoft v2.
+
+  403 AUTH_MICROSOFT_EXCHANGE_FAILED
+                -> l'echange du code a ete refuse (code expire, reutilise,
+                   redirect_uri ou verifier incorrect).
+
+  500 au demarrage en production
+                -> garde-fou : MS_AUTH_MODE=fake, JWT_SECRET commencant par
+                   "dev-", ou MS_CLIENT_ID manquant.
+
+
+================================================================================
+ 8. OU C'EST DANS LE CODE
+================================================================================
+
+  app/core/config.py        variables et garde-fous de production
+  app/core/ms_auth.py       echange du code, JWKS, validation, mode fake
+  app/api/routes/auth.py    /auth/microsoft/config, /auth/microsoft,
+                            /auth/microsoft/link
+  app/schemas/organisation.py  LoginOut (accessToken + refreshToken)
+  README.md                 resume de lancement
+  docs/walkthrough.md       explication du flux complet
+
+
+================================================================================
+ FIN
+================================================================================
