@@ -4,7 +4,8 @@
 #   docker compose -f docker-compose.yml -f docker-compose.images.yml pull
 #   docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
 #
-# TAG choisit la version : latest (par défaut, dernière version de main) ou sha-xxxxxxx.
+# TAG choisit la version : latest (par défaut, dernière release), X.Y.Z (une release, fichier
+# VERSION), preprod (dernier commit de dev) ou sha-xxxxxxx (un commit précis). Voir docs/deploiement.md.
 # IMAGE_PREFIX : ghcr.io/<organisation> (par défaut ghcr.io/master-epitech).
 
 services:

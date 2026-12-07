@@ -47,6 +47,12 @@ Next.js. The database is created on first start from `server/db/trinity_market_d
 (accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front still
 uses mock data while `NEXT_PUBLIC_API_MOCK=true`.
 
+## Versions and deployment
+
+`VERSION` holds the semantic version (`MAJOR.MINOR.PATCH`). Every merge on `dev` deploys to
+preprod; a merge on `main` with a higher `VERSION` creates the `vX.Y.Z` release and deploys to
+production. Details, secrets and server setup: [docs/deploiement.md](docs/deploiement.md).
+
 ## Twin repositories
 
 This project lives in two GitHub repositories that must hold exactly the same history:

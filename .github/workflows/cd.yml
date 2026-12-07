@@ -1,16 +1,14 @@
-# Livraison continue (TM-33)
-# Après chaque CI verte sur main, construit les images Docker de production et les publie
-# sur le GitHub Container Registry (ghcr.io). Installer une version revient alors à :
-#   docker compose -f docker-compose.yml -f docker-compose.images.yml pull
-#   docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
+# Livraison et déploiement continus (TM-33, TM-108)
+# Après chaque CI verte sur un push :
+#   - dev  : images sha-xxxxxxx et preprod, puis déploiement en préproduction
+#   - main : images sha-xxxxxxx ; si VERSION contient une nouvelle version (pas encore de tag
+#            vX.Y.Z) : images X.Y.Z et latest, tag git et release GitHub, puis déploiement en
+#            production. VERSION inchangée : pas de release ni de déploiement.
+# Le déploiement est sauté (avec une note) tant que les secrets DEPLOY_* de l'environnement
+# GitHub (preprod ou production) ne sont pas configurés. Voir docs/deploiement.md.
 #
-# Images publiées :
-#   ghcr.io/<organisation>/time-manager-client:<tag>
-#   ghcr.io/<organisation>/time-manager-api:<tag>     (dès que le code FastAPI existe)
-# Tags : sha-<7 caractères du commit> à chaque publication, et latest pour main.
-#
-# Lancement manuel possible (onglet Actions → CD → Run workflow) : publie le tag sha-… de la
-# branche choisie, sans toucher à latest.
+# Lancement manuel (Actions → CD → Run workflow) : sur dev ou main, republie et redéploie la
+# version de la branche ; sur une autre branche, publie seulement le tag sha-xxxxxxx.
 
 name: CD
 
@@ -18,7 +16,7 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +25,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   publish:
@@ -37,24 +34,72 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 60 min : un build arm64 par émulation (serveur ARM) est nettement plus long
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       BRANCHE: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      environnement: ${{ steps.meta.outputs.environnement }}
+      tag: ${{ steps.meta.outputs.tag }}
+      release: ${{ steps.meta.outputs.release }}
+      deployer: ${{ steps.meta.outputs.deployer }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SHA }}
 
-      - name: Noms et tags des images
+      - name: Version, environnement et tags
         id: meta
         run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error file=VERSION::VERSION invalide : « $version » (attendu X.Y.Z)"
+            exit 1
+          fi
+          court="sha-${SHA::7}"
+          # Nouvelle version = pas encore de tag vX.Y.Z sur le dépôt
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then nouvelle=false; else nouvelle=true; fi
+
+          tags=$court environnement= tag= release=false deployer=false
+          case $BRANCHE in
+            dev)
+              tags="$court preprod" environnement=preprod tag=$court deployer=true ;;
+            main)
+              environnement=production tag=$version
+              if [ "$nouvelle" = true ]; then
+                tags="$court $version latest" release=true deployer=true
+              elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+                deployer=true   # redéploie la version déjà publiée
+              else
+                echo "::notice::VERSION $version déjà publiée (tag v$version) : ni release ni déploiement. Pour livrer, augmenter VERSION."
+              fi ;;
+          esac
+
           owner="${GITHUB_REPOSITORY_OWNER,,}"   # le registre exige des minuscules
-          echo "client=ghcr.io/${owner}/time-manager-client" >> "$GITHUB_OUTPUT"
-          echo "api=ghcr.io/${owner}/time-manager-api" >> "$GITHUB_OUTPUT"
-          echo "court=sha-${SHA::7}" >> "$GITHUB_OUTPUT"
-          if [ "$BRANCHE" = "main" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; else echo "latest=false" >> "$GITHUB_OUTPUT"; fi
-          if [ -f server/pyproject.toml ]; then echo "back=true" >> "$GITHUB_OUTPUT"; else echo "back=false" >> "$GITHUB_OUTPUT"; fi
+          {
+            echo "version=$version"
+            echo "environnement=$environnement"
+            echo "tag=$tag"
+            echo "release=$release"
+            echo "deployer=$deployer"
+            echo "back=$([ -f server/pyproject.toml ] && echo true || echo false)"
+            echo "tags_client<<FIN"
+            for t in $tags; do echo "ghcr.io/$owner/time-manager-client:$t"; done
+            echo "FIN"
+            echo "tags_api<<FIN"
+            for t in $tags; do echo "ghcr.io/$owner/time-manager-api:$t"; done
+            echo "FIN"
+          } >> "$GITHUB_OUTPUT"
+
+      # Plateformes des images : variable du dépôt IMAGE_PLATFORMS (ex. linux/amd64,linux/arm64
+      # pour un serveur ARM), linux/amd64 par défaut
+      - uses: docker/setup-qemu-action@v3
+        if: contains(vars.IMAGE_PLATFORMS, 'arm64')
 
       - uses: docker/setup-buildx-action@v3
 
@@ -70,16 +115,16 @@ jobs:
         with:
           context: client
           file: client/Dockerfile.prod
+          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
           push: true
           build-args: |
             NEXT_PUBLIC_API_URL=/api/v1
             NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'true' }}
-          tags: |
-            ${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.client) || '' }}
+          tags: ${{ steps.meta.outputs.tags_client }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=client
           cache-to: type=gha,mode=max,scope=client
 
@@ -89,21 +134,110 @@ jobs:
         with:
           context: server
           file: server/Dockerfile.prod
+          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
           push: true
-          tags: |
-            ${{ steps.meta.outputs.api }}:${{ steps.meta.outputs.court }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.api) || '' }}
+          tags: ${{ steps.meta.outputs.tags_api }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
       - name: Récapitulatif
+        env:
+          TAGS: ${{ steps.meta.outputs.tags_client }}
         run: |
           {
-            echo "### Images publiées"
-            echo "- \`${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}\`"
-            if [ "${{ steps.meta.outputs.back }}" = "true" ]; then echo "- \`${{ steps.meta.outputs.api }}:${{ steps.meta.outputs.court }}\`"; fi
-            if [ "${{ steps.meta.outputs.latest }}" = "true" ]; then echo "- tag \`latest\` mis à jour (main)"; fi
+            echo "### Images publiées (version ${{ steps.meta.outputs.version }})"
+            echo "$TAGS" | sed 's/^/- `/; s/$/`/'
+            if [ "${{ steps.meta.outputs.back }}" = "true" ]; then echo "- et les mêmes tags pour time-manager-api"; fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release v${{ needs.publish.outputs.version }}
+    needs: publish
+    if: needs.publish.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag git et release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "v$VERSION" --generate-notes
+
+  deploy:
+    name: Déploiement (${{ needs.publish.outputs.environnement }})
+    needs: [publish, release]
+    # always() : s'exécute aussi quand la release est sautée (dev, ou redéploiement manuel)
+    if: >-
+      always() && needs.publish.result == 'success' && needs.publish.outputs.deployer == 'true' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ needs.publish.outputs.environnement }}
+    concurrency:
+      group: deploy-${{ needs.publish.outputs.environnement }}
+      cancel-in-progress: false
+    env:
+      ENVIRONNEMENT: ${{ needs.publish.outputs.environnement }}
+      TAG: ${{ needs.publish.outputs.tag }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/time-manager' }}
+    steps:
+      # Sauté proprement tant que le serveur de cet environnement n'est pas configuré
+      - name: Serveur configuré ?
+        id: serveur
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "::notice::Secrets DEPLOY_* absents de l'environnement $ENVIRONNEMENT : déploiement sauté (voir docs/deploiement.md)"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.serveur.outputs.present == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # Clé dédiée au déploiement et empreinte du serveur : écrites dans des fichiers privés,
+      # jamais affichées ; StrictHostKeyChecking refuse un serveur inconnu
+      - name: Accès SSH
+        if: steps.serveur.outputs.present == 'true'
+        env:
+          CLE: ${{ secrets.DEPLOY_SSH_KEY }}
+          EMPREINTES: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$CLE" > ~/.ssh/deploy_key
+          printf '%s\n' "$EMPREINTES" > ~/.ssh/known_hosts
+
+      - name: Copie des fichiers de lancement et mise à jour des conteneurs
+        if: steps.serveur.outputs.present == 'true'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          UTILISATEUR: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh_opts=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          tar czf - docker-compose.yml docker-compose.images.yml proxy/nginx.conf \
+              server/db/trinity_market_db-4.sql deploy/deploy.sh \
+            | ssh "${ssh_opts[@]}" "$UTILISATEUR@$HOST" "mkdir -p '$DEPLOY_PATH' && tar xzf - -C '$DEPLOY_PATH'"
+          ssh "${ssh_opts[@]}" "$UTILISATEUR@$HOST" "bash '$DEPLOY_PATH/deploy/deploy.sh' '$ENVIRONNEMENT' '$TAG'"
+
+      - name: Récapitulatif
+        if: steps.serveur.outputs.present == 'true'
+        run: |
+          echo "### $ENVIRONNEMENT : version \`$TAG\` déployée" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyage de la clé
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
