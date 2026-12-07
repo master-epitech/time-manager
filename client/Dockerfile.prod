@@ -1,0 +1,36 @@
+# Image de production du front (TM-25) : construite en 3 étapes pour une image finale légère
+# (uniquement le serveur autonome de Next.js, sans node_modules complet ni code source).
+
+# 1. Dépendances (mises en cache tant que package-lock.json ne change pas)
+FROM node:22-alpine AS deps
+WORKDIR /app
+# Même version de npm que l'équipe : le npm 10 fourni avec Node 22 refuse notre package-lock
+# (dépendances optionnelles @emnapi/* écrites par npm 11)
+RUN npm install -g npm@11.6.1
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# 2. Build : les variables NEXT_PUBLIC_* sont intégrées au code à ce moment-là
+FROM node:22-alpine AS build
+WORKDIR /app
+ARG NEXT_PUBLIC_API_URL=/api/v1
+ARG NEXT_PUBLIC_API_MOCK=true
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_API_MOCK=$NEXT_PUBLIC_API_MOCK \
+    NEXT_TELEMETRY_DISABLED=1
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN npm run build
+
+# 3. Exécution : utilisateur non-root, serveur autonome (output: "standalone")
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]

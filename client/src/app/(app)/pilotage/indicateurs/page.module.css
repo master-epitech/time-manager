@@ -1,0 +1,202 @@
+.discret {
+  font-size: 13px;
+  color: var(--gris);
+}
+
+/* Filtres : une seule ligne au-dessus des indicateurs */
+.filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-3);
+  align-items: flex-start;
+}
+.filtres > * {
+  flex: 0 1 220px;
+}
+
+.cartes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--espace-4);
+}
+.carte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  padding: var(--espace-4) var(--espace-5);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-top: 6px solid var(--temps);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.alerte {
+  border-top-color: var(--anomalie);
+}
+.libelle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gris);
+}
+.valeur {
+  font-family: var(--police-mono);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.lien {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graphiques {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--espace-4);
+}
+@media (max-width: 900px) {
+  .graphiques {
+    grid-template-columns: 1fr;
+  }
+}
+.panneau {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-4);
+  padding: var(--espace-5);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.panneauEntete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--espace-2);
+}
+.panneauTitre {
+  font-size: 16px;
+  font-weight: 700;
+}
+.insuffisant {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* --- Graphique en barres (une série : couleur du domaine Temps, pas de légende) --- */
+.graphique {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+}
+.zoneBarres {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  height: 220px;
+  padding-top: var(--espace-5);
+  border-bottom: 1px solid var(--bordure);
+}
+.colonne {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  height: 100%;
+}
+.barre {
+  width: 24px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0; /* arrondi côté valeur, carré sur la ligne de base */
+  background: var(--temps);
+}
+.barre:hover {
+  background: var(--lilas-hover);
+}
+.valeurBarre {
+  margin-bottom: 4px;
+  font-family: var(--police-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--encre);
+}
+/* Ligne de référence : heures dues */
+.reference {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed var(--gris);
+  pointer-events: none;
+}
+.reference span {
+  position: absolute;
+  right: 0;
+  top: -20px;
+  font-size: 12px;
+  color: var(--gris);
+}
+.axe {
+  display: flex;
+  justify-content: space-around;
+  font-size: 12px;
+  color: var(--gris);
+}
+.axe span {
+  flex: 1;
+  text-align: center;
+}
+
+/* --- Barre empilée bureau / télétravail --- */
+.empilee {
+  display: flex;
+  gap: 2px; /* espace de surface entre les segments */
+  height: 24px;
+}
+.segBureau,
+.segTeletravail {
+  min-width: 4px;
+}
+.segBureau {
+  background: var(--temps);
+  border-radius: 4px 0 0 4px;
+}
+.segTeletravail {
+  background: var(--teletravail);
+  border-radius: 0 4px 4px 0;
+}
+.segBureau:only-child,
+.segTeletravail:only-child {
+  border-radius: 4px;
+}
+.legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-4);
+  font-size: 14px;
+}
+.legende span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pastilleBureau,
+.pastilleTeletravail {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.pastilleBureau {
+  background: var(--temps);
+}
+.pastilleTeletravail {
+  background: var(--teletravail);
+}

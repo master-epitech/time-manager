@@ -1,0 +1,42 @@
+# Surcharge de développement (TM-26) :
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# - le front tourne en « npm run dev » avec rechargement automatique (code monté depuis le PC) ;
+# - la base (5432) et Redis (6379) sont accessibles depuis le PC (DBeaver, pgAdmin, tests…) ;
+# - l'API (profil « back ») tourne avec --reload.
+
+services:
+  db:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./server:/app
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.dev
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+      NEXT_PUBLIC_API_MOCK: ${NEXT_PUBLIC_API_MOCK:-true}
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Indispensable sous Windows : sans « polling », les modifications ne sont pas détectées
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./client:/app
+      # Les dépendances et le cache restent ceux du conteneur (pas ceux du PC)
+      - /app/node_modules
+      - /app/.next
+
+  proxy:
+    volumes:
+      - ./proxy/nginx.dev.conf:/etc/nginx/conf.d/default.conf:ro
