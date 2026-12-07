@@ -6,7 +6,6 @@
 #   ./start.sh images     production à partir des images publiées sur ghcr.io (TM-33)
 #
 # Options :
-#   --back       lance aussi l'API FastAPI (profil « back ») ; en dev, active les comptes de démo
 #   --logs       suit les journaux après le démarrage (Ctrl+C pour quitter, l'application continue)
 #   -h, --help   affiche cette aide
 set -euo pipefail
@@ -14,15 +13,14 @@ set -euo pipefail
 # Fonctionne depuis n'importe quel dossier
 cd "$(dirname "$0")"
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 
 mode=dev
-back=false
 logs=false
 for arg in "$@"; do
   case $arg in
     dev | prod | images) mode=$arg ;;
-    --back) back=true ;;
+    --back) ;; # ancienne option : l'API démarre désormais toujours
     --logs) logs=true ;;
     -h | --help) usage; exit 0 ;;
     *) echo "Argument inconnu : $arg" >&2; usage >&2; exit 1 ;;
@@ -53,14 +51,6 @@ case $mode in
   images) compose+=(-f docker-compose.images.yml) ;;
 esac
 
-if $back; then
-  if [ "$mode" != images ] && [ ! -f server/pyproject.toml ]; then
-    echo "--back : le code FastAPI n'existe pas encore (server/pyproject.toml absent)." >&2
-    exit 1
-  fi
-  compose+=(--profile back)
-fi
-
 echec() {
   {
     echo
@@ -85,7 +75,9 @@ fi
 # Le front repart d'un conteneur neuf, supprimé avec ses volumes anonymes (node_modules et .next
 # du mode dev) : sinon docker compose les réutiliserait (dépendances périmées après un changement
 # de package.json, ou celles de l'autre mode) et les laisserait s'accumuler.
-"${compose[@]}" rm --stop --force -v client >/dev/null 2>&1 || true
+# Le proxy aussi : sa configuration est un fichier monté, et après un git pull qui la modifie,
+# un conteneur existant garderait l'ancienne version.
+"${compose[@]}" rm --stop --force -v client proxy >/dev/null 2>&1 || true
 
 # --wait rend la main quand la base et Redis sont prêts et que les autres services tournent
 "${compose[@]}" up -d --wait || echec
@@ -105,7 +97,7 @@ fi
 # En dev, mots de passe des comptes de démonstration : le SQL de référence ne contient que des
 # placeholders. Relançable sans risque (remet seulement MotDePasse!2026 sur les comptes existants).
 seed=false
-if $back && [ "$mode" = dev ]; then
+if [ "$mode" = dev ]; then
   if "${compose[@]}" exec -T api python -m scripts.seed_dev >/dev/null; then
     seed=true
   else
@@ -121,10 +113,8 @@ port=${port:-8080}
 echo
 echo "Time Manager est lancé (mode $mode) :"
 echo "  Application   http://localhost:$port"
-if $back; then
-  echo "  API           http://localhost:$port/api/v1"
-  echo "  Documentation http://localhost:$port/api/docs"
-fi
+echo "  API           http://localhost:$port/api/v1"
+echo "  Documentation http://localhost:$port/api/docs"
 if $seed; then
   echo "  Comptes       ceux de server/README.md, mot de passe MotDePasse!2026"
 fi

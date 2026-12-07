@@ -2,7 +2,6 @@
 #
 #   Production :    docker compose up --build
 #   Développement : docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-#   Avec le back :  ajouter --profile back (dès que le code FastAPI existe dans server/)
 #
 # Application : http://localhost:8080 (port modifiable avec PROXY_PORT dans .env)
 # Les variables viennent du fichier .env (copier .env.example) ; sans .env, les valeurs par défaut s'appliquent.
@@ -42,9 +41,8 @@ services:
       retries: 10
     networks: [back]
 
-  # API FastAPI : profil « back » (./start.sh --back) tant que le front tourne sur les données factices
+  # API FastAPI, servie sous /api par le proxy
   api:
-    profiles: ["back"]
     build:
       context: ./server
       dockerfile: Dockerfile.prod

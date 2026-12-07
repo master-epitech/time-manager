@@ -36,8 +36,8 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 # Le nom du projet (time-manager, dans docker-compose.yml) suffit à retrouver les conteneurs,
-# quel que soit le mode ; le profil « back » inclut l'API si elle a été lancée.
-compose=(docker compose -f docker-compose.yml --profile back)
+# quel que soit le mode.
+compose=(docker compose -f docker-compose.yml)
 
 if $reset; then
   if ! $yes; then
