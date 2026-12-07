@@ -7,7 +7,7 @@
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
 /**
- * true : le client répond avec les données factices de src/mocks.
- * Activé par défaut tant que le back n'est pas prêt ; passer à "false" pour utiliser l'API réelle.
+ * true : le client répond avec les données factices de src/mocks (démo sans back).
+ * Par défaut le front appelle l'API réelle ; NEXT_PUBLIC_API_MOCK="true" active les données factices.
  */
-export const USE_MOCK_API = process.env.NEXT_PUBLIC_API_MOCK !== "false";
+export const USE_MOCK_API = process.env.NEXT_PUBLIC_API_MOCK === "true";

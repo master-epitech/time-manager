@@ -44,8 +44,8 @@ Next.js. The database is created on first start from `server/db/trinity_market_d
 (26 tables + demo data); `./stop.sh --reset` (or `docker compose down -v`) wipes it.
 
 `./start.sh` also starts the FastAPI service and, in development, sets the demo passwords
-(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front still
-uses mock data while `NEXT_PUBLIC_API_MOCK=true`.
+(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front calls the
+real API; set `NEXT_PUBLIC_API_MOCK=true` in `.env` to run it on mock data without the back.
 
 ## Twin repositories
 

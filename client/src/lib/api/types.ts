@@ -48,7 +48,26 @@ export type ApiErrorBody = {
 
 /* ---------- Authentification ---------- */
 export type LoginRequest = { email: string; password: string };
-export type LoginResponse = { accessToken: string; tokenType: "Bearer"; expiresIn: number };
+export type LoginResponse = {
+  accessToken: string;
+  /** Jeton de rafraîchissement, à usage unique (POST /auth/refresh) */
+  refreshToken?: string | null;
+  tokenType: "Bearer";
+  expiresIn: number;
+};
+
+/** Paramètres publics de la connexion Microsoft (GET /auth/microsoft/config) */
+export type MicrosoftConfig = {
+  clientId: string;
+  tenantId: string;
+  redirectUri: string;
+  scopes: string[];
+  emailDomain?: string | null;
+  authorizationEndpoint: string;
+};
+
+/** Code renvoyé par Microsoft après connexion, échangé par le back (flux code + PKCE) */
+export type MicrosoftCode = { code: string; redirectUri: string; state?: string; codeVerifier: string };
 
 /* ---------- Comptes, profils, organisation ---------- */
 /** Version courte d'un utilisateur, imbriquée dans la plupart des réponses */

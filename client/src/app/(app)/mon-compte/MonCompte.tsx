@@ -4,6 +4,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/layout";
 import { Button, Icon, Input } from "@/components/ui";
 import { api, ApiError, type User } from "@/lib/api";
+import { USE_MOCK_API } from "@/lib/api/config";
+import { messageFor } from "@/lib/api/errors";
+import { demarrerConnexionMicrosoft } from "@/lib/auth/microsoft";
 import { LIBELLE_PROFIL } from "@/lib/auth/roles";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { dateFr, LIBELLE_CONTRAT } from "@/lib/comptes";
@@ -117,10 +120,21 @@ function Info({ terme, children }: { terme: string; children: React.ReactNode })
   );
 }
 
-/** État de la liaison avec le compte Microsoft de l'entreprise (lecture seule) */
+/** État de la liaison avec le compte Microsoft de l'entreprise, et bouton pour la faire (TM-57) */
 function ConnexionMicrosoft({ user }: { user: User }) {
   const lie = user.authProvider !== "PASSWORD" && user.invitationStatus === "ACCEPTED";
   const enAttente = user.authProvider !== "PASSWORD" && user.invitationStatus === "PENDING";
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  async function lier() {
+    setErreur(null);
+    try {
+      await demarrerConnexionMicrosoft("liaison"); // quitte la page vers Microsoft
+    } catch (err) {
+      setErreur(err instanceof ApiError ? err.message : messageFor("MICROSOFT_UNAVAILABLE"));
+    }
+  }
+
   return (
     <div className={styles.ligneMicrosoft}>
       <Icon name={lie ? "check" : "info"} />
@@ -133,6 +147,16 @@ function ConnexionMicrosoft({ user }: { user: User }) {
               ? "Acceptez l'invitation reçue par email pour activer la connexion Microsoft."
               : "Connexion par email et mot de passe."}
         </span>
+        {!lie && !USE_MOCK_API && (
+          <Button type="button" taille="s" variant="secondaire" onClick={lier}>
+            Lier mon compte Microsoft
+          </Button>
+        )}
+        {erreur && (
+          <span className={styles.discret} role="alert">
+            {erreur}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -168,7 +192,10 @@ function ChangementMotDePasse() {
       setConfirmation("");
       setSucces(true);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "INVALID_CURRENT_PASSWORD") setErreurs({ actuel: err.message });
+      // INVALID_CREDENTIALS : code renvoyé par l'API quand le mot de passe actuel est faux
+      if (err instanceof ApiError && (err.code === "INVALID_CURRENT_PASSWORD" || err.code === "INVALID_CREDENTIALS")) {
+        setErreurs({ actuel: messageFor("INVALID_CURRENT_PASSWORD") });
+      }
       else if (err instanceof ApiError && err.code === "VALIDATION_ERROR" && Array.isArray(err.details)) {
         const detail = (err.details as { field?: string; message?: string }[]).find((d) => d.field === "newPassword");
         setErreurs(detail?.message ? { nouveau: detail.message } : { global: err.message });

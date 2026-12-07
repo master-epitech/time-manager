@@ -16,7 +16,10 @@ import type {
   LeaveBalance,
   ListResponse,
   LoginRequest,
+  LoginResponse,
   MeContext,
+  MicrosoftCode,
+  MicrosoftConfig,
   NotificationList,
   Profile,
   ProfileCode,
@@ -108,6 +111,12 @@ export interface ApiClient {
     me(): Promise<MeContext>;
     /** Changer son mot de passe (comptes avec mot de passe uniquement) */
     changePassword(currentPassword: string, newPassword: string): Promise<void>;
+    /** Paramètres pour rediriger vers Microsoft ; null si la connexion Microsoft n'est pas disponible */
+    microsoftConfig(): Promise<MicrosoftConfig | null>;
+    /** Connexion avec le code renvoyé par Microsoft (403 AUTH_MICROSOFT_NOT_LINKED si aucun compte lié) */
+    microsoftLogin(code: MicrosoftCode): Promise<void>;
+    /** Lie le compte Microsoft au compte connecté (première connexion Microsoft) */
+    microsoftLink(code: MicrosoftCode): Promise<void>;
   };
   clock: {
     /** Pointer une entrée ou une sortie ; le lieu est déduit du planning (R19) */
@@ -171,11 +180,11 @@ const periodeQuery = ({ from, to }: Periode) => ({ date_from: from, date_to: to 
 export const httpClient: ApiClient = {
   auth: {
     async login(credentials) {
-      const { accessToken } = await request<{ accessToken: string }>("POST", "/auth/login", {
+      const { accessToken, refreshToken } = await request<LoginResponse>("POST", "/auth/login", {
         body: credentials,
         auth: false,
       });
-      setToken(accessToken);
+      setToken(accessToken, refreshToken ?? null);
     },
     async logout() {
       try {
@@ -187,6 +196,15 @@ export const httpClient: ApiClient = {
     me: () => request("GET", "/auth/me"),
     changePassword: (currentPassword, newPassword) =>
       request("POST", "/auth/change-password", { body: { currentPassword, newPassword } }),
+    microsoftConfig: () => request("GET", "/auth/microsoft/config", { auth: false }),
+    async microsoftLogin(code) {
+      const { accessToken, refreshToken } = await request<LoginResponse>("POST", "/auth/microsoft", {
+        body: code,
+        auth: false,
+      });
+      setToken(accessToken, refreshToken ?? null);
+    },
+    microsoftLink: (code) => request("POST", "/auth/microsoft/link", { body: code }),
   },
   clock: {
     punch: (type) => request("POST", "/me/clock-events", { body: { type } }),

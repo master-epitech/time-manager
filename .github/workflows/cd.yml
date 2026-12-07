@@ -73,7 +73,7 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_URL=/api/v1
-            NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'true' }}
+            NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'false' }}
           tags: |
             ${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}
             ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.client) || '' }}
