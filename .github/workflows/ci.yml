@@ -92,6 +92,9 @@ jobs:
         run: |
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+          if [ -f docker-compose.images.yml ]; then
+            docker compose -f docker-compose.yml -f docker-compose.images.yml config --quiet
+          fi
 
       - name: Build de l'image de production du front
         if: steps.presence.outputs.actif == 'true'
