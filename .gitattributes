@@ -1,0 +1,3 @@
+# Scripts shell toujours en LF : avec core.autocrlf=true (Windows), Git les convertirait en CRLF
+# et ils échoueraient sous Git Bash ou WSL ($'\r': command not found)
+*.sh text eol=lf
