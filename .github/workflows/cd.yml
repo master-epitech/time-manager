@@ -119,15 +119,8 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_URL=/api/v1
-<<<<<<< HEAD
             NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'false' }}
-          tags: |
-            ${{ steps.meta.outputs.client }}:${{ steps.meta.outputs.court }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.client) || '' }}
-=======
-            NEXT_PUBLIC_API_MOCK=${{ vars.NEXT_PUBLIC_API_MOCK || 'true' }}
           tags: ${{ steps.meta.outputs.tags_client }}
->>>>>>> origin/dev
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}
