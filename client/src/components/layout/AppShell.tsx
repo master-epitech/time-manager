@@ -4,16 +4,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui";
+import { USE_MOCK_API } from "@/lib/api/config";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { peutAcceder, type CompteurNav } from "@/lib/navigation";
 import { Sidebar } from "./Sidebar";
 import styles from "./AppShell.module.css";
 
 /**
- * Compteurs PROVISOIRES des pastilles du menu manager (demandes à valider, anomalies).
- * TODO : les lire depuis l'API équipe quand les routes manager existeront.
+ * Pastilles du menu manager (demandes à valider, anomalies) : affichées avec les données factices
+ * uniquement, en attendant les écrans « À valider » et « Anomalies » branchés sur l'API.
  */
-const COMPTEURS_PROVISOIRES: Record<CompteurNav, number> = { aValider: 5, anomalies: 4 };
+const COMPTEURS: Record<CompteurNav, number> = USE_MOCK_API ? { aValider: 5, anomalies: 4 } : { aValider: 0, anomalies: 0 };
 
 /**
  * Squelette de toutes les pages connectées : menu de gauche + zone de contenu.
@@ -41,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#contenu" className={styles.evitement}>
         Aller au contenu
       </a>
-      <Sidebar me={session.me} compteurs={COMPTEURS_PROVISOIRES} />
+      <Sidebar me={session.me} compteurs={COMPTEURS} />
       <main id="contenu" className={styles.contenu} tabIndex={-1}>
         {autorise ? (
           children

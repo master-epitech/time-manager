@@ -1,10 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button, Icon, Input } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { USE_MOCK_API } from "@/lib/api/config";
+import { demarrerConnexionMicrosoft } from "@/lib/auth/microsoft";
 import styles from "./page.module.css";
 
 /** Comptes proposés en mode factice pour tester sans back */
@@ -18,8 +19,14 @@ export function LoginForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [motDePasse, setMotDePasse] = useState("");
+  /** Retour de Microsoft sans compte lié : après la connexion par mot de passe, on lie le compte Microsoft */
+  const liaisonMicrosoft = useSearchParams().get("microsoft") === "non-lie";
   const [erreur, setErreur] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(
+    liaisonMicrosoft
+      ? "Votre compte Microsoft n'est pas encore lié. Connectez-vous avec votre email et votre mot de passe : vous serez ensuite renvoyé vers Microsoft pour lier les deux comptes."
+      : null,
+  );
   const [chargement, setChargement] = useState(false);
 
   async function seConnecter(e: FormEvent<HTMLFormElement>) {
@@ -29,6 +36,14 @@ export function LoginForm() {
     setChargement(true);
     try {
       await api.auth.login({ email: email.trim(), password: motDePasse });
+      if (liaisonMicrosoft) {
+        try {
+          await demarrerConnexionMicrosoft("liaison"); // quitte la page vers Microsoft
+          return;
+        } catch {
+          /* liaison impossible pour l'instant : l'utilisateur reste connecté par mot de passe */
+        }
+      }
       router.replace("/accueil");
     } catch (err) {
       setErreur(err instanceof ApiError ? err.message : "Une erreur inattendue est survenue.");
@@ -36,10 +51,14 @@ export function LoginForm() {
     }
   }
 
-  function connexionMicrosoft() {
-    // TM-56 : redirection vers Microsoft (GET /auth/microsoft/config) quand le back sera prêt
+  async function connexionMicrosoft() {
     setErreur(null);
-    setInfo("La connexion Microsoft sera disponible avec le back. Utilisez votre email et votre mot de passe.");
+    setInfo(null);
+    try {
+      await demarrerConnexionMicrosoft("connexion"); // quitte la page vers Microsoft
+    } catch (err) {
+      setInfo(err instanceof ApiError ? err.message : "La connexion Microsoft n'est pas disponible pour le moment.");
+    }
   }
 
   function remplirCompteDemo(adresse: string) {

@@ -153,6 +153,13 @@ export const mockClient: ApiClient = {
       }
       motsDePasse.set(user.id, nouveau);
     },
+    async microsoftConfig() {
+      return null; // pas de connexion Microsoft avec les données factices
+    },
+    async microsoftLogin() {
+      throw erreur(403, "AUTH_MICROSOFT_NOT_LINKED");
+    },
+    async microsoftLink() {},
   },
 
   clock: {

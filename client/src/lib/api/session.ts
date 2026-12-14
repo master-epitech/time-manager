@@ -1,46 +1,68 @@
 /**
- * Conservation du jeton d'accès renvoyé par POST /auth/login (contrat v1 : jeton Bearer).
+ * Conservation des jetons renvoyés par POST /auth/login (contrat v1 : jeton Bearer).
  *
- * Le jeton est gardé en mémoire et dans sessionStorage (il disparaît à la fermeture de l'onglet).
- * Si l'équipe passe à un cookie httpOnly (R41 / TM-98), seul ce fichier et l'option
- * `credentials: "include"` de http.ts sont à modifier : les écrans ne changent pas.
+ * - jeton d'accès : court (15 min), envoyé à chaque appel ;
+ * - jeton de rafraîchissement : sert à obtenir un nouveau jeton d'accès sans se reconnecter
+ *   (POST /auth/refresh, à usage unique : chaque rafraîchissement en renvoie un nouveau).
+ *
+ * Les jetons sont gardés en mémoire et dans sessionStorage (ils disparaissent à la fermeture
+ * de l'onglet). Si l'équipe passe à un cookie httpOnly, seul ce fichier et http.ts changent.
  */
-const CLE = "tm-access-token";
-let jetonEnMemoire: string | null = null;
+const CLE_ACCES = "tm-access-token";
+const CLE_RAFRAICHISSEMENT = "tm-refresh-token";
 
-export function getToken(): string | null {
-  if (jetonEnMemoire) return jetonEnMemoire;
+let jetonEnMemoire: string | null = null;
+let rafraichissementEnMemoire: string | null = null;
+
+function lire(cle: string): string | null {
   try {
-    jetonEnMemoire = sessionStorage.getItem(CLE);
+    return sessionStorage.getItem(cle);
   } catch {
-    /* stockage indisponible (rendu serveur, navigation privée stricte) */
+    return null; // stockage indisponible (rendu serveur, navigation privée stricte)
   }
-  return jetonEnMemoire;
 }
 
-export function setToken(token: string): void {
-  jetonEnMemoire = token;
+function ecrire(cle: string, valeur: string | null): void {
   try {
-    sessionStorage.setItem(CLE, token);
+    if (valeur === null) sessionStorage.removeItem(cle);
+    else sessionStorage.setItem(cle, valeur);
   } catch {
     /* la valeur en mémoire suffit */
   }
 }
 
+export function getToken(): string | null {
+  if (!jetonEnMemoire) jetonEnMemoire = lire(CLE_ACCES);
+  return jetonEnMemoire;
+}
+
+export function getRefreshToken(): string | null {
+  if (!rafraichissementEnMemoire) rafraichissementEnMemoire = lire(CLE_RAFRAICHISSEMENT);
+  return rafraichissementEnMemoire;
+}
+
+/** Enregistre le jeton d'accès et, s'il est fourni, le jeton de rafraîchissement */
+export function setToken(token: string, refreshToken?: string | null): void {
+  jetonEnMemoire = token;
+  ecrire(CLE_ACCES, token);
+  if (refreshToken !== undefined) {
+    rafraichissementEnMemoire = refreshToken;
+    ecrire(CLE_RAFRAICHISSEMENT, refreshToken);
+  }
+}
+
 export function clearToken(): void {
   jetonEnMemoire = null;
-  try {
-    sessionStorage.removeItem(CLE);
-  } catch {
-    /* rien à nettoyer */
-  }
+  rafraichissementEnMemoire = null;
+  ecrire(CLE_ACCES, null);
+  ecrire(CLE_RAFRAICHISSEMENT, null);
 }
 
 /* ---------- Session expirée ---------- */
 type Ecouteur = () => void;
 const ecouteurs = new Set<Ecouteur>();
 
-/** Appelé quand l'API répond 401 : le layout s'abonne pour rediriger vers /connexion (TM-65) */
+/** Appelé quand la session ne peut plus être prolongée : le layout redirige vers /connexion (TM-65) */
 export function onSessionExpired(ecouteur: Ecouteur): () => void {
   ecouteurs.add(ecouteur);
   return () => ecouteurs.delete(ecouteur);

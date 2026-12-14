@@ -26,7 +26,7 @@ services:
       dockerfile: Dockerfile.dev
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
-      NEXT_PUBLIC_API_MOCK: ${NEXT_PUBLIC_API_MOCK:-true}
+      NEXT_PUBLIC_API_MOCK: ${NEXT_PUBLIC_API_MOCK:-false}
       NEXT_TELEMETRY_DISABLED: "1"
       # Indispensable sous Windows : sans « polling », les modifications ne sont pas détectées
       WATCHPACK_POLLING: "true"

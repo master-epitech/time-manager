@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./errors";
 import { buildUrl, request } from "./http";
-import { clearToken, getToken, onSessionExpired, setToken } from "./session";
+import { clearToken, getRefreshToken, getToken, onSessionExpired, setToken } from "./session";
 
 /** Remplace fetch par une fausse réponse et renvoie l'espion pour inspecter l'appel */
 function fauxFetch(status: number, body?: unknown) {
@@ -59,6 +59,35 @@ describe("request", () => {
       status: 409,
       code: "POINTAGE_NO_OPEN_SESSION",
     });
+  });
+
+  it("rafraîchit la session sur un 401 puis rejoue l'appel avec le nouveau jeton", async () => {
+    setToken("expire", "rafraichissement-1");
+    const reponses = [
+      [401, { error: { code: "INVALID_TOKEN", message: "x" } }],
+      [200, { accessToken: "neuf", refreshToken: "rafraichissement-2", tokenType: "Bearer", expiresIn: 900 }],
+      [200, { ok: true }],
+    ] as const;
+    const spy = vi.fn();
+    reponses.forEach(([status, body]) =>
+      spy.mockResolvedValueOnce(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })),
+    );
+    vi.stubGlobal("fetch", spy);
+
+    await expect(request("GET", "/auth/me")).resolves.toEqual({ ok: true });
+
+    expect(spy.mock.calls[1][0]).toBe("/api/v1/auth/refresh");
+    expect(spy.mock.calls[1][1].body).toBe('{"refreshToken":"rafraichissement-1"}');
+    expect(spy.mock.calls[2][1].headers.Authorization).toBe("Bearer neuf");
+    expect(getRefreshToken()).toBe("rafraichissement-2");
+  });
+
+  it("ne déconnecte pas sur un 401 métier (mot de passe actuel incorrect)", async () => {
+    setToken("valide", "rafraichissement");
+    const spy = fauxFetch(401, { error: { code: "INVALID_CREDENTIALS", message: "x" } });
+    await expect(request("POST", "/auth/change-password")).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    expect(spy).toHaveBeenCalledOnce();
+    expect(getToken()).toBe("valide");
   });
 
   it("efface le jeton et prévient l'application quand la session a expiré (401)", async () => {

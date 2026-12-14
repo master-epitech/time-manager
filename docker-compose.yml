@@ -71,7 +71,7 @@ services:
       args:
         # Lues au build : true = données factices, false = vrai back
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
-        NEXT_PUBLIC_API_MOCK: ${NEXT_PUBLIC_API_MOCK:-true}
+        NEXT_PUBLIC_API_MOCK: ${NEXT_PUBLIC_API_MOCK:-false}
     restart: unless-stopped
     networks: [front]
 
