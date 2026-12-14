@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Mise à jour d'un environnement sur le serveur (TM-108), lancée par la CD après la copie des
+# fichiers de lancement dans le dossier de déploiement (par défaut /opt/time-manager).
+#
+#   deploy/deploy.sh preprod sha-1a2b3c4      préproduction : image du dernier commit de dev
+#   deploy/deploy.sh production 0.1.0         production : version publiée (fichier VERSION)
+#
+# Le .env du dossier (jamais versionné) contient la configuration du serveur : PROXY_PORT,
+# POSTGRES_PASSWORD, JWT_SECRET… Voir docs/deploiement.md.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [ $# -ne 2 ]; then
+  echo "Usage : $0 <preprod|production> <tag>" >&2
+  exit 1
+fi
+environnement=$1
+export TAG=$2
+export IMAGE_PREFIX=${IMAGE_PREFIX:-ghcr.io/master-epitech}
+
+# Un projet docker compose par environnement : préprod et prod peuvent tourner sur la même machine
+compose=(docker compose -p "time-manager-$environnement" -f docker-compose.yml -f docker-compose.images.yml)
+
+echo "Déploiement de $IMAGE_PREFIX/*:$TAG en $environnement"
+"${compose[@]}" pull
+"${compose[@]}" up -d --remove-orphans --wait
+# La configuration nginx est un fichier monté que la copie vient de remplacer : un proxy déjà
+# lancé garderait l'ancienne version
+"${compose[@]}" up -d --force-recreate --no-deps proxy
+
+# En préproduction, mots de passe des comptes de démonstration (MotDePasse!2026)
+if [ "$environnement" = preprod ]; then
+  "${compose[@]}" exec -T api python -m scripts.seed_dev >/dev/null
+fi
+
+docker image prune -f >/dev/null
+"${compose[@]}" ps

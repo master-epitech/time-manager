@@ -5,6 +5,7 @@
 # - Front  : lint (ESLint), types (TypeScript), tests (Vitest), build de production
 # - Docker : validité du docker-compose et build de l'image de production du front
 # - Back   : lint (Ruff) et tests (pytest), dès que le code FastAPI existe dans server/
+# - Version : VERSION au format X.Y.Z ; sur une PR vers main, version supérieure à celle de main (TM-108)
 
 name: CI
 
@@ -153,3 +154,36 @@ jobs:
         if: steps.presence.outputs.actif == 'true'
         # Code 5 = aucun test trouvé : accepté tant que les premiers tests ne sont pas écrits
         run: uv run --with pytest pytest || [ $? -eq 5 ]
+
+  version:
+    name: Version · format X.Y.Z et hausse vers main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Format (semver X.Y.Z)
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          if ! [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error file=VERSION::VERSION invalide : « $v » (attendu X.Y.Z, voir docs/deploiement.md)"
+            exit 1
+          fi
+          echo "Version : $v"
+
+      # Une livraison sur main (donc en production) doit augmenter la version : la CD crée
+      # alors le tag vX.Y.Z, la release et déploie ; sans hausse, rien ne serait livré
+      - name: Version supérieure à celle de main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          git fetch --quiet --depth=1 origin main
+          base=$(git show FETCH_HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -z "$base" ]; then
+            echo "::notice::Pas encore de VERSION sur main : première version $v"
+          elif [ "$v" != "$base" ] && [ "$(printf '%s\n' "$base" "$v" | sort -V | tail -n1)" = "$v" ]; then
+            echo "Version $base → $v"
+          else
+            echo "::error file=VERSION::VERSION ($v) doit être supérieure à celle de main ($base)"
+            exit 1
+          fi
