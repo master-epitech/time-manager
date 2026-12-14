@@ -3,7 +3,7 @@ import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
 import { joursOuvres } from "@/lib/temps";
-import type { Absence, ClockEvent, CorrectionRequest, Kpis, MeContext, Team, User, WorkSession } from "./types";
+import type { Absence, Anomaly, ClockEvent, CorrectionRequest, Kpis, MeContext, Team, User, WorkSession } from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -32,6 +32,7 @@ let equipesBrutes: Team[] = mocks.EQUIPES.map((e) => ({ ...e }));
 /* Demandes modifiables pendant la session de démo (création, annulation, validation) */
 let absences: Absence[] = mocks.ABSENCES.map((a) => ({ ...a }));
 let corrections: CorrectionRequest[] = mocks.CORRECTIONS.map((c) => ({ ...c }));
+let anomalies: Anomaly[] = mocks.ANOMALIES.map((a) => ({ ...a }));
 
 function erreur(status: number, code: string, details?: unknown): ApiError {
   return new ApiError(status, code, messageFor(code), details);
@@ -275,7 +276,7 @@ export const mockClient: ApiClient = {
   anomalies: {
     async mine() {
       await attendre();
-      return liste(duMoi(mocks.ANOMALIES, utilisateurConnecte().user.id));
+      return liste(duMoi(anomalies, utilisateurConnecte().user.id));
     },
     async myCorrections() {
       await attendre();
@@ -553,7 +554,7 @@ export const mockClient: ApiClient = {
     async anomalies(f) {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
-      const resultats = mocks.ANOMALIES.filter(
+      const resultats = anomalies.filter(
         (a) => membres.has(a.userId) && (!f.status || a.status === f.status) && dansPeriode(a.anomalyDate, f),
       );
       return paginer(resultats, f.page, f.pageSize);
@@ -583,6 +584,16 @@ export const mockClient: ApiClient = {
     async refuserCorrection(id, motif) {
       if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
       return decider(corrections, id, "REFUSEE", (liste) => (corrections = liste));
+    },
+    async classerAnomalie(id, commentaire) {
+      await attendre();
+      if (!commentaire.trim()) throw erreur(400, "VALIDATION_ERROR");
+      const anomalie = anomalies.find((a) => a.id === id);
+      if (!anomalie) throw erreur(404, "NOT_FOUND");
+      if (!membresDuPerimetre().has(anomalie.userId)) throw erreur(403, "FORBIDDEN");
+      const classee: Anomaly = { ...anomalie, status: "RESOLUE", detail: commentaire };
+      anomalies = anomalies.map((a) => (a.id === id ? classee : a));
+      return classee;
     },
   },
 };
@@ -692,7 +703,7 @@ function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }):
     lateCount: retards,
     overtimeMinutes: heuresSup,
     absenceCount: absences.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
-    anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
+    anomalyCount: anomalies.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
     // RGPD : pas de moyenne de groupe sous 3 personnes
     anonymized: membres.size < 3,
   };
