@@ -31,6 +31,9 @@ if it is missing, build, wait until the database and Redis are ready, and print 
 
 On Windows, run them from Git Bash (installed with Git for Windows) or WSL.
 
+`./deploy-preprod.sh` redeploys the preprod server from `dev` and checks it answers
+(`--check` to only check, `--tag` to roll back); see `docs/deploiement.md`.
+
 The plain docker compose commands still work:
 
 ```
