@@ -119,6 +119,8 @@ export interface ApiClient {
     myBalances(period: string): Promise<ListResponse<LeaveBalance>>;
     types(): Promise<ListResponse<AbsenceType>>;
     request(absence: NewAbsence): Promise<Absence>;
+    /** Annule une demande encore en attente (409 INVALID_STATE sinon) */
+    cancel(absenceId: Uuid): Promise<void>;
   };
   anomalies: {
     mine(): Promise<ListResponse<Anomaly>>;
@@ -197,6 +199,7 @@ export const httpClient: ApiClient = {
     myBalances: (period) => request("GET", "/me/leave-balances", { query: { period } }),
     types: () => request("GET", "/absence-types"),
     request: (absence) => request("POST", "/me/absences", { body: absence }),
+    cancel: (absenceId) => request("DELETE", `/me/absences/${absenceId}`),
   },
   anomalies: {
     mine: () => request("GET", "/me/anomalies"),

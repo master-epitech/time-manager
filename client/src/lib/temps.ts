@@ -85,3 +85,17 @@ export function formatJourTableau(jour: string): string {
   const nom = new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", weekday: "short" }).format(new Date(`${jour}T12:00:00Z`));
   return `${nom.charAt(0).toUpperCase()}${nom.slice(1)} ${jour.slice(8, 10)}/${jour.slice(5, 7)}`;
 }
+
+/** Jours ouvrés (lundi → vendredi) entre deux dates incluses : estimation affichée avant l'envoi */
+export function joursOuvres(debut: string, fin: string): number {
+  if (!debut || !fin || fin < debut) return 0;
+  let n = 0;
+  const jour = new Date(`${debut}T12:00:00Z`);
+  const dernier = new Date(`${fin}T12:00:00Z`);
+  while (jour <= dernier) {
+    const j = jour.getUTCDay();
+    if (j !== 0 && j !== 6) n += 1;
+    jour.setUTCDate(jour.getUTCDate() + 1);
+  }
+  return n;
+}
