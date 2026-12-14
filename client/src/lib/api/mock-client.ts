@@ -2,7 +2,8 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import type { ClockEvent, Kpis, MeContext, Team, User, WorkSession } from "./types";
+import { joursOuvres } from "@/lib/temps";
+import type { Absence, ClockEvent, CorrectionRequest, Kpis, MeContext, Team, User, WorkSession } from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -28,6 +29,9 @@ const COMPTES: Record<string, MeContext> = {
 let sessions: WorkSession[] = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
 let utilisateurs: User[] = mocks.UTILISATEURS.map((u) => ({ ...u }));
 let equipesBrutes: Team[] = mocks.EQUIPES.map((e) => ({ ...e }));
+/* Demandes modifiables pendant la session de démo (création, annulation, validation) */
+let absences: Absence[] = mocks.ABSENCES.map((a) => ({ ...a }));
+let corrections: CorrectionRequest[] = mocks.CORRECTIONS.map((c) => ({ ...c }));
 
 function erreur(status: number, code: string, details?: unknown): ApiError {
   return new ApiError(status, code, messageFor(code), details);
@@ -217,7 +221,7 @@ export const mockClient: ApiClient = {
   absences: {
     async mine() {
       await attendre();
-      return liste(duMoi(mocks.ABSENCES, utilisateurConnecte().user.id));
+      return liste(duMoi(absences, utilisateurConnecte().user.id));
     },
     async myBalances(period) {
       await attendre();
@@ -233,7 +237,15 @@ export const mockClient: ApiClient = {
       const { user } = utilisateurConnecte();
       const type = mocks.TYPES_ABSENCE.find((t) => t.id === absence.typeId);
       if (!type || absence.endDate < absence.startDate) throw erreur(400, "VALIDATION_ERROR");
-      return {
+      const chevauche = absences.some(
+        (a) =>
+          a.userId === user.id &&
+          a.status !== "REFUSEE" &&
+          a.startDate <= absence.endDate &&
+          a.endDate >= absence.startDate,
+      );
+      if (chevauche) throw erreur(409, "ABSENCE_OVERLAP");
+      const nouvelle: Absence = {
         id: crypto.randomUUID(),
         userId: user.id,
         typeId: type.id,
@@ -243,8 +255,19 @@ export const mockClient: ApiClient = {
         endDate: absence.endDate,
         reason: absence.reason ?? null,
         status: "EN_ATTENTE",
-        daysCount: 1 + Math.round((Date.parse(absence.endDate) - Date.parse(absence.startDate)) / 86_400_000),
+        daysCount: Math.max(1, joursOuvres(absence.startDate, absence.endDate)),
       };
+      absences = [...absences, nouvelle];
+      return nouvelle;
+    },
+    async cancel(absenceId) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const absence = absences.find((a) => a.id === absenceId);
+      if (!absence) throw erreur(404, "NOT_FOUND");
+      if (absence.userId !== user.id) throw erreur(403, "FORBIDDEN");
+      if (absence.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+      absences = absences.filter((a) => a.id !== absenceId);
     },
   },
 
@@ -255,12 +278,14 @@ export const mockClient: ApiClient = {
     },
     async myCorrections() {
       await attendre();
-      return liste(duMoi(mocks.CORRECTIONS, utilisateurConnecte().user.id));
+      return liste(duMoi(corrections, utilisateurConnecte().user.id));
     },
     async requestCorrection(correction) {
       await attendre();
       const { user } = utilisateurConnecte();
-      return { id: crypto.randomUUID(), userId: user.id, ...correction, status: "EN_ATTENTE" };
+      const nouvelle: CorrectionRequest = { id: crypto.randomUUID(), userId: user.id, ...correction, status: "EN_ATTENTE" };
+      corrections = [...corrections, nouvelle];
+      return nouvelle;
     },
   },
 
@@ -509,7 +534,7 @@ export const mockClient: ApiClient = {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
       // Une absence est retenue si elle chevauche la période demandée
-      const resultats = mocks.ABSENCES.filter(
+      const resultats = absences.filter(
         (a) =>
           membres.has(a.userId) &&
           (!f.status || a.status === f.status) &&
@@ -610,7 +635,7 @@ function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }):
     presenceRate: joursOuvres > 0 && membres.size > 0 ? Math.round((presences.size / (joursOuvres * membres.size)) * 1000) / 10 : null,
     lateCount: retards,
     overtimeMinutes: heuresSup,
-    absenceCount: mocks.ABSENCES.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
+    absenceCount: absences.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
     anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
     // RGPD : pas de moyenne de groupe sous 3 personnes
     anonymized: membres.size < 3,
