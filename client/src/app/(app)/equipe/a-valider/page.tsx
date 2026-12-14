@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { EcranAVenir, PageHeader } from "@/components/layout";
+import { AValider } from "./AValider";
 
 export const metadata: Metadata = { title: "À valider · Time Manager" };
 
+/** Demandes de l'équipe en attente de décision du manager (TM-123, maquettes 06 et 07) */
 export default function AValiderPage() {
-  return (
-    <>
-      <PageHeader titre="À valider" sousTitre="Demandes de votre équipe en attente de décision" />
-      <EcranAVenir maquette="06 · Équipe · À valider" />
-    </>
-  );
+  return <AValider />;
 }
