@@ -1,7 +1,7 @@
 # Architecture · Time Manager
 
-Document de référence de l'architecture technique (TM-88). Les choix décrits ici sont en place dans
-le dépôt ; le code du service `api` est en cours de développement.
+Document de référence de l'architecture technique (TM-88, TM-118). Les choix décrits ici sont en place
+dans le dépôt.
 
 ## En bref : une architecture 3-tiers, conteneurisée, derrière un reverse proxy
 
@@ -30,41 +30,167 @@ qui lance chaque service dans son conteneur en une seule commande.
   effective immédiatement.
 - **Deux réseaux Docker** : défense en profondeur ; le front n'a aucun accès direct à la base.
 
-## 1. Vue d'ensemble
+## 1. Modèle C4
+
+L'architecture est décrite avec le **modèle C4**, en trois niveaux de zoom : le **contexte** (qui utilise le
+système et avec quoi il échange), les **conteneurs** (les applications et bases qui tournent), puis les
+**composants** (les modules à l'intérieur de l'API et du front, et comment ils communiquent).
+
+Légende commune : 🟪 élément du projet · ⬜ élément extérieur · chaque flèche indique **ce qui transite**.
+
+### 1.1 Niveau 1 · Contexte
+
+```mermaid
+flowchart TB
+    EMP["<b>Employé</b><br/><i>[Personne]</i><br/>Pointe, consulte ses heures"]
+    MAN["<b>Manager</b><br/><i>[Personne]</i><br/>Suit son équipe et ses indicateurs"]
+    RH["<b>RH / Direction</b><br/><i>[Personne]</i><br/>Gère les comptes et les équipes"]
+
+    TM["<b>Time Manager</b><br/><i>[Système]</i><br/>Pointage, suivi du temps de travail,<br/>indicateurs d'équipe"]
+
+    MS["<b>Microsoft Entra ID</b><br/><i>[Système externe]</i><br/>Comptes Microsoft de l'entreprise"]
+    GH["<b>GitHub</b><br/><i>[Système externe]</i><br/>Code, CI/CD, registre d'images ghcr.io"]
+
+    EMP -- "Pointe, consulte<br/>(HTTPS)" --> TM
+    MAN -- "Consulte, valide<br/>(HTTPS)" --> TM
+    RH -- "Administre<br/>(HTTPS)" --> TM
+    TM -- "Connexion Microsoft<br/>(OAuth 2.0 / OpenID Connect + PKCE)" --> MS
+    GH -- "Images Docker<br/>publiées et déployées" --> TM
+
+    classDef personne fill:#6b4fbb,stroke:#553c9e,color:#fff
+    classDef systeme fill:#e6def8,stroke:#6b4fbb,color:#2a2238
+    classDef externe fill:#f4f1fa,stroke:#6f6385,color:#2a2238,stroke-dasharray:4 3
+    class EMP,MAN,RH personne
+    class TM systeme
+    class MS,GH externe
+```
+
+### 1.2 Niveau 2 · Conteneurs
 
 ```mermaid
 flowchart LR
-    U["Navigateur<br/>(employé, manager, RH)"]
+    U["<b>Navigateur</b><br/><i>[Personne]</i><br/>employé, manager, RH"]
+    MS["<b>Microsoft Entra ID</b><br/><i>[Système externe]</i>"]
 
-    subgraph DOCKER["docker compose · un seul point d'entrée : localhost:8080"]
+    subgraph TM["Time Manager · docker compose · un seul port ouvert"]
         direction LR
-        P["<b>proxy</b><br/>nginx 1.27<br/>reverse proxy"]
+        P["<b>proxy</b><br/><i>[Conteneur : nginx 1.27]</i><br/>Point d'entrée unique,<br/>en-têtes de sécurité"]
 
         subgraph FRONT["réseau front"]
-            C["<b>client</b><br/>Next.js 16 · React 19<br/>TypeScript · :3000"]
+            C["<b>client</b><br/><i>[Conteneur : Next.js 16, React 19, TypeScript]</i><br/>Écrans selon le rôle"]
         end
 
         subgraph BACK["réseau back (jamais exposé au navigateur)"]
-            A["<b>api</b><br/>FastAPI · Python 3.12<br/>:8000 · à venir"]
-            D[("<b>db</b><br/>PostgreSQL 16<br/>26 tables")]
-            R[("<b>redis</b><br/>Redis 7<br/>sessions")]
+            A["<b>api</b><br/><i>[Conteneur : FastAPI, Python 3.12]</i><br/>API REST /v1, droits, règles métier, KPI"]
+            D[("<b>db</b><br/><i>[Base : PostgreSQL 16]</i><br/>26 tables, fonctions métier")]
+            R[("<b>redis</b><br/><i>[Cache : Redis 7]</i><br/>Sessions, jetons, limites")]
         end
     end
 
-    U -- "HTTP :8080" --> P
-    P -- "/ (pages)" --> C
-    P -- "/api/v1/…" --> A
-    A -- "SQL" --> D
-    A -- "jetons de session" --> R
+    U -- "HTTPS :443 (prod) / HTTP :8080 (dev)" --> P
+    P -- "pages · HTTP :3000" --> C
+    P -- "/api/v1/… → /v1/…<br/>JSON · HTTP :8000" --> A
+    A -- "SQL (psycopg) :5432" --> D
+    A -- "sessions, jetons de rafraîchissement,<br/>compteurs de tentatives · :6379" --> R
+    A -- "échange du code, clés JWKS<br/>(HTTPS)" --> MS
+    U -. "redirection de connexion<br/>(code + PKCE)" .-> MS
+
+    classDef conteneur fill:#e6def8,stroke:#6b4fbb,color:#2a2238
+    classDef externe fill:#f4f1fa,stroke:#6f6385,color:#2a2238,stroke-dasharray:4 3
+    class P,C,A,D,R conteneur
+    class U,MS externe
 ```
 
-| Service | Technologie | Rôle |
-| --- | --- | --- |
-| `proxy` | nginx 1.27 | Seul port ouvert (8080). `/api/…` vers FastAPI, tout le reste vers Next.js. Ajoute les en-têtes de sécurité. |
-| `client` | Next.js 16 (App Router), React 19, TypeScript | Interface web. Appelle l'API par un client unique (`src/lib/api`), avec un mode « données factices » tant que le back n'est pas branché. |
-| `api` | FastAPI, Python 3.12, uv | API REST `/api/v1`, conforme au contrat `docs/api/`. Authentification, règles métier, calcul des KPI. *(à venir)* |
-| `db` | PostgreSQL 16 | Données métier. Schéma et données de démo : `server/db/trinity_market_db-4.sql`, chargé au premier démarrage. |
-| `redis` | Redis 7 | Sessions et jetons de rafraîchissement (TM-98). |
+| Conteneur | Technologie | Rôle | Communique avec |
+| --- | --- | --- | --- |
+| `proxy` | nginx 1.27 | Seul port ouvert. `/api/…` vers l'API, le reste vers le front. En-têtes de sécurité. | navigateur, `client`, `api` |
+| `client` | Next.js 16 (App Router), React 19, TypeScript | Interface web ; appelle l'API par un client unique (`src/lib/api`). | `proxy` (le navigateur appelle l'API via le proxy) |
+| `api` | FastAPI, Python 3.12, SQLAlchemy, uv | API REST `/v1` conforme au contrat `docs/api/` : authentification, droits, règles métier, KPI. | `db`, `redis`, Microsoft Entra ID |
+| `db` | PostgreSQL 16 | Données métier ; schéma et données de démo dans `server/db/`. | `api` uniquement |
+| `redis` | Redis 7 | Sessions, jetons de rafraîchissement à usage unique, limite des tentatives de connexion. | `api` uniquement |
+
+### 1.3 Niveau 3 · Composants de l'API
+
+```mermaid
+flowchart TB
+    IN["Requête HTTP<br/>depuis le proxy"]
+
+    subgraph API["api · FastAPI"]
+        direction TB
+        MW["<b>main.py</b><br/>Middlewares : identifiant de requête,<br/>CORS, gestion des erreurs"]
+        RT["<b>api/routes/</b><br/>14 routeurs : auth, users, teams, clocking,<br/>absences, anomalies, planning, dashboard…"]
+        DEPS["<b>api/deps.py</b><br/>Authentification et droits :<br/>utilisateur connecté, profil actif,<br/>périmètre (équipe, département, tout)"]
+        SCH["<b>schemas/</b><br/>Validation Pydantic<br/>des entrées et sorties (contrat v1)"]
+        SEC["<b>core/security.py</b><br/>Hachage Argon2id, jetons JWT"]
+        MSA["<b>core/ms_auth.py</b><br/>Connexion Microsoft :<br/>échange du code, vérification du jeton"]
+        RC["<b>core/redis_client.py</b><br/>Sessions, rotation des jetons,<br/>limite des tentatives"]
+        DB["<b>db/session.py</b><br/>Accès SQL (SQLAlchemy)"]
+        ERR["<b>core/errors.py</b><br/>Format d'erreur unique<br/>{ error: { code, message }, requestId }"]
+    end
+
+    PG[("PostgreSQL<br/>tables + fonctions métier<br/>fn_record_clock_event…")]
+    RD[("Redis")]
+    MS["Microsoft Entra ID"]
+
+    IN --> MW --> RT
+    RT -- "valide le corps" --> SCH
+    RT -- "« qui appelle et a-t-il le droit ? »" --> DEPS
+    DEPS -- "lit la session" --> RC
+    DEPS -- "profils et droits" --> DB
+    RT -- "connexion, mot de passe" --> SEC
+    RT -- "connexion Microsoft" --> MSA
+    RT -- "requêtes et fonctions SQL" --> DB
+    RT -. "erreurs métier" .-> ERR
+    DB --> PG
+    RC --> RD
+    MSA --> MS
+```
+
+**Exemple · pointer son arrivée** : `routes/clocking.py` reçoit la requête → `deps.py` vérifie le jeton
+(session dans Redis) et le droit de pointer → la fonction SQL `fn_record_clock_event` enregistre le
+pointage avec l'heure du serveur et applique les règles (double pointage refusé) → réponse au format du
+contrat, ou erreur au format unique de `errors.py`.
+
+### 1.4 Niveau 3 · Composants du front
+
+```mermaid
+flowchart TB
+    NAV["Navigateur"]
+
+    subgraph CLIENT["client · Next.js"]
+        direction TB
+        PAGES["<b>app/</b><br/>Écrans par route : accueil, pointages,<br/>équipe, pilotage, gestion, mon compte"]
+        SHELL["<b>components/layout/AppShell</b><br/>Menu selon le profil,<br/>garde « Accès refusé »"]
+        SESS["<b>lib/auth/SessionProvider</b><br/>Utilisateur connecté (GET /auth/me),<br/>déconnexion"]
+        NAVR["<b>lib/navigation.ts</b><br/>Pages autorisées par profil"]
+        MSF["<b>lib/auth/microsoft.ts</b><br/>Connexion Microsoft (PKCE),<br/>page /auth/callback"]
+        CLI["<b>lib/api/client.ts</b><br/>Client API unique, typé<br/>sur le contrat (types.ts)"]
+        HTTP["<b>lib/api/http.ts + session.ts</b><br/>Jeton Bearer, prolongation<br/>automatique de la session, erreurs"]
+        MOCK["<b>lib/api/mock-client.ts</b><br/>Données factices conformes au contrat<br/>(NEXT_PUBLIC_API_MOCK=true)"]
+        LIB["<b>lib/*.ts</b><br/>Règles d'affichage testées :<br/>temps, pointage, indicateurs"]
+        UI["<b>components/ui/</b><br/>Charte « Lilas Pro » :<br/>boutons, cartes, champs"]
+        ERRF["<b>app/error.tsx, not-found.tsx</b><br/>Pages d'erreur"]
+    end
+
+    API["api (via le proxy)<br/>/api/v1"]
+
+    NAV --> PAGES
+    PAGES --> SHELL
+    SHELL --> SESS
+    SHELL --> NAVR
+    PAGES --> UI
+    PAGES --> LIB
+    PAGES -- "api.users.list()…" --> CLI
+    SESS --> CLI
+    MSF --> CLI
+    CLI -- "mode réel" --> HTTP
+    CLI -- "mode démo" --> MOCK
+    HTTP -- "JSON · Authorization: Bearer" --> API
+    PAGES -. "erreur inattendue" .-> ERRF
+```
+
+**Règle d'or** : aucun écran n'appelle `fetch` directement ; tout passe par `lib/api`, typé sur le contrat.
+Changer de back (réel ou données factices) ne touche aucun écran.
 
 ## 2. Choix des technologies
 
@@ -109,16 +235,17 @@ client/                Front Next.js
   src/lib/api/         client API unique : vraie API ou données factices (NEXT_PUBLIC_API_MOCK)
   src/lib/             règles d'affichage testées (temps, pointage, indicateurs…)
   src/mocks/           données factices conformes au contrat d'API
-server/                Back FastAPI (à venir) + db/ : schéma PostgreSQL et données de démo
+server/                Back FastAPI (app/) + db/ : schéma PostgreSQL et données de démo
 proxy/                 configuration nginx (prod et dev)
 docs/api/              contrat d'API v1 (collection Postman)
 docs/maquettes/        maquettes HTML des 15 écrans
 .github/workflows/     CI et miroir vers le dépôt Epitech
 ```
 
-**Contrat d'API d'abord** : le contrat `docs/api/` a été figé avant le code. Le front le respecte déjà
-(types TypeScript, client API, données factices) : brancher le vrai back revient à passer
-`NEXT_PUBLIC_API_MOCK=false`, sans modifier les écrans.
+**Contrat d'API d'abord** : le contrat `docs/api/` a été figé avant le code. Le front (types TypeScript,
+client API, données factices) et le back (un test vérifie chaque route du contrat) le respectent : le front
+utilise l'API réelle par défaut, et `NEXT_PUBLIC_API_MOCK=true` le fait tourner sans back, sans modifier
+les écrans.
 
 Conventions du contrat : JSON en camelCase, base `/api/v1`, authentification `Bearer`,
 erreurs `{ error: { code, message, details }, requestId }`, pagination `page` / `page_size`.
@@ -137,7 +264,8 @@ Les variables sont décrites dans `.env.example` ; le fichier `.env` n'est jamai
 ## 6. Sécurité
 
 - **Un seul point d'entrée** : seul le proxy est exposé ; la base et Redis sont sur un réseau interne.
-- **Authentification** par jeton `Bearer` ; la session expirée (401) renvoie vers la page de connexion.
+- **Authentification** par jeton `Bearer` de 15 minutes, prolongé automatiquement par un jeton de
+  rafraîchissement à usage unique (Redis) ; si la session ne peut plus être prolongée, retour à la connexion.
 - **Droits par profil** (employé, manager, RH, direction, administrateur) : menus et pages filtrés côté front,
   vérifiés côté API (403 hors périmètre).
 - **Mots de passe** hachés (Argon2id) ; connexion Microsoft liée par l'identifiant Microsoft, jamais par l'email seul.
