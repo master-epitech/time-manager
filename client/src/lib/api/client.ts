@@ -47,6 +47,8 @@ export type NewCorrection = {
 
 /** Filtres des listes « d'un périmètre » (équipe ou département) : pointages, absences, anomalies */
 export type FiltresPerimetre = {
+  /** Périmètre demandé ; par défaut déduit du filtre (équipe, département, sinon tout) */
+  scope?: "TEAM" | "DEPARTMENT" | "ALL";
   teamId?: Uuid;
   departmentId?: Uuid;
   from?: IsoDate;
@@ -173,6 +175,14 @@ export interface ApiClient {
     clockEvents(filtres: FiltresPerimetre): Promise<ListResponse<ClockEvent>>;
     absences(filtres: FiltresPerimetre): Promise<ListResponse<Absence>>;
     anomalies(filtres: FiltresPerimetre): Promise<ListResponse<Anomaly>>;
+    corrections(filtres: FiltresPerimetre): Promise<ListResponse<CorrectionRequest>>;
+  };
+  /** Décisions du manager sur les demandes de son périmètre (le back revérifie chaque demande) */
+  validations: {
+    approuverAbsence(absenceId: Uuid): Promise<Absence>;
+    refuserAbsence(absenceId: Uuid, motif: string): Promise<Absence>;
+    approuverCorrection(correctionId: Uuid, note?: string): Promise<CorrectionRequest>;
+    refuserCorrection(correctionId: Uuid, motif: string): Promise<CorrectionRequest>;
   };
 }
 
@@ -270,13 +280,20 @@ export const httpClient: ApiClient = {
     clockEvents: (f) => request("GET", "/clock-events", { query: perimetreQuery(f) }),
     absences: (f) => request("GET", "/absences", { query: perimetreQuery(f) }),
     anomalies: (f) => request("GET", "/anomalies", { query: perimetreQuery(f) }),
+    corrections: (f) => request("GET", "/corrections", { query: perimetreQuery(f) }),
+  },
+  validations: {
+    approuverAbsence: (id) => request("POST", `/absences/${id}/approve`),
+    refuserAbsence: (id, motif) => request("POST", `/absences/${id}/reject`, { body: { reason: motif } }),
+    approuverCorrection: (id, note) => request("POST", `/corrections/${id}/approve`, { body: { note } }),
+    refuserCorrection: (id, motif) => request("POST", `/corrections/${id}/reject`, { body: { note: motif } }),
   },
 };
 
 /** Paramètres communs des routes « d'un périmètre » (scope déduit du filtre fourni) */
 function perimetreQuery(f: FiltresPerimetre) {
   return {
-    scope: f.teamId ? "TEAM" : f.departmentId ? "DEPARTMENT" : "ALL",
+    scope: f.scope ?? (f.teamId ? "TEAM" : f.departmentId ? "DEPARTMENT" : "ALL"),
     team_id: f.teamId,
     department_id: f.departmentId,
     date_from: f.from,

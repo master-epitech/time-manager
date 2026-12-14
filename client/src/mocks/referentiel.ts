@@ -182,6 +182,7 @@ export const FEATURES_MANAGER: Feature[] = [
   ...FEATURES_EMPLOYE,
   f("POINTAGE_READ_TEAM", "Voir les pointages de l'équipe", "TEAM", "POINTAGE"),
   f("POINTAGE_VALIDATE_TEAM", "Valider les pointages de l'équipe", "TEAM", "POINTAGE"),
+  f("POINTAGE_CORRECT_TEAM", "Traiter les corrections de l'équipe", "TEAM", "POINTAGE"),
   f("KPI_READ_TEAM", "Voir les indicateurs de l'équipe", "TEAM", "KPI"),
   f("ABSENCE_APPROVE_TEAM", "Valider les absences de l'équipe", "TEAM", "ABSENCE"),
   f("ANOMALY_MANAGE_TEAM", "Traiter les anomalies de l'équipe", "TEAM", "ANOMALY"),

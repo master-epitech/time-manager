@@ -253,6 +253,7 @@ export const mockClient: ApiClient = {
         typeLabel: type.label,
         startDate: absence.startDate,
         endDate: absence.endDate,
+        user: resumeDe(user.id),
         reason: absence.reason ?? null,
         status: "EN_ATTENTE",
         daysCount: Math.max(1, joursOuvres(absence.startDate, absence.endDate)),
@@ -283,7 +284,13 @@ export const mockClient: ApiClient = {
     async requestCorrection(correction) {
       await attendre();
       const { user } = utilisateurConnecte();
-      const nouvelle: CorrectionRequest = { id: crypto.randomUUID(), userId: user.id, ...correction, status: "EN_ATTENTE" };
+      const nouvelle: CorrectionRequest = {
+        id: crypto.randomUUID(),
+        userId: user.id,
+        user: resumeDe(user.id),
+        ...correction,
+        status: "EN_ATTENTE",
+      };
       corrections = [...corrections, nouvelle];
       return nouvelle;
     },
@@ -551,8 +558,57 @@ export const mockClient: ApiClient = {
       );
       return paginer(resultats, f.page, f.pageSize);
     },
+    async corrections(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      return paginer(
+        corrections.filter((c) => membres.has(c.userId) && (!f.status || c.status === f.status)),
+        f.page,
+        f.pageSize,
+      );
+    },
+  },
+
+  validations: {
+    async approuverAbsence(id) {
+      return decider(absences, id, "APPROUVEE", (liste) => (absences = liste));
+    },
+    async refuserAbsence(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(absences, id, "REFUSEE", (liste) => (absences = liste));
+    },
+    async approuverCorrection(id) {
+      return decider(corrections, id, "APPROUVEE", (liste) => (corrections = liste));
+    },
+    async refuserCorrection(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(corrections, id, "REFUSEE", (liste) => (corrections = liste));
+    },
   },
 };
+
+/** Décision sur une demande : même règles que l'API (périmètre, demande encore en attente) */
+async function decider<T extends { id: string; userId: string; status: string }>(
+  liste: T[],
+  id: string,
+  statut: "APPROUVEE" | "REFUSEE",
+  enregistrer: (liste: T[]) => void,
+): Promise<T> {
+  await attendre();
+  const demande = liste.find((d) => d.id === id);
+  if (!demande) throw erreur(404, "NOT_FOUND");
+  if (!membresDuPerimetre().has(demande.userId)) throw erreur(403, "FORBIDDEN");
+  if (demande.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+  const decidee = { ...demande, status: statut };
+  enregistrer(liste.map((d) => (d.id === id ? decidee : d)));
+  return decidee;
+}
+
+/** Résumé d'un compte, joint aux demandes comme le fait l'API */
+function resumeDe(userId: string) {
+  const u = utilisateurs.find((x) => x.id === userId);
+  return u ? mocks.resume(u) : undefined;
+}
 
 /** Comptes du périmètre demandé, limités à ce que l'utilisateur connecté a le droit de voir */
 function membresDuPerimetre(teamId?: string): Set<string> {

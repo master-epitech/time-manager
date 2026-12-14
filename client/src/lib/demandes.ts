@@ -99,7 +99,7 @@ export function filtrerDemandes(demandes: Demande[], onglet: Onglet): Demande[] 
 export function messageErreurDemande(erreur: unknown): string {
   if (!(erreur instanceof ApiError)) return "La demande n'a pas pu être envoyée. Réessayez.";
   if (erreur.code === "ABSENCE_OVERLAP") return "Vous avez déjà une absence sur cette période.";
-  if (erreur.code === "INVALID_STATE") return "Cette demande a déjà été traitée : elle ne peut plus être annulée.";
+  if (erreur.code === "INVALID_STATE") return "Cette demande a déjà été traitée.";
   const precision = Array.isArray(erreur.details)
     ? (erreur.details as { message?: unknown }[]).map((d) => d.message).find((m) => typeof m === "string")
     : undefined;
