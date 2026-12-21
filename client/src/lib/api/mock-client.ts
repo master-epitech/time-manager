@@ -488,7 +488,35 @@ export const mockClient: ApiClient = {
     },
     async activate(id) {
       await attendre();
-      remplacer({ ...compteGere(id), isActive: true, status: "ACTIF", departureDate: null });
+      const compte = compteGere(id);
+      if (compte.isAnonymized) throw erreur(409, "INVALID_STATE");
+      remplacer({ ...compte, isActive: true, status: "ACTIF", departureDate: null });
+    },
+    /** Même règle que le back (TM-128) : RH ou admin, compte déjà désactivé, irréversible */
+    async anonymize(id) {
+      await attendre();
+      verifierGestionComplete();
+      const compte = compteGere(id);
+      if (compte.isActive || compte.isAnonymized) throw erreur(409, "INVALID_STATE");
+      const code = compte.id.replace(/-/g, "").slice(-8).toUpperCase();
+      const anonyme: User = {
+        ...compte,
+        firstName: "Ancien",
+        lastName: "salarié",
+        email: `anonyme-${code.toLowerCase()}@invalid`,
+        matricule: `ANON-${code}`,
+        phone: null,
+        jobTitle: null,
+        teamId: null,
+        teamName: null,
+        departmentId: null,
+        departmentName: null,
+        profileCodes: [],
+        status: "SORTI",
+        isAnonymized: true,
+      };
+      remplacer(anonyme);
+      return anonyme;
     },
   },
 
