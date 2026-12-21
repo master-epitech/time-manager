@@ -70,6 +70,11 @@ export function sectionsPour(profil: ProfileCode): SectionNav[] {
   return SECTIONS_NAV.filter((s) => s.profils.includes(profil));
 }
 
+/** Le menu du profil affiche-t-il au moins une pastille (À valider, Anomalies) ? */
+export function aDesCompteurs(profil: ProfileCode): boolean {
+  return sectionsPour(profil).some((s) => s.liens.some((l) => l.compteur));
+}
+
 /** Le profil a-t-il le droit d'ouvrir cette page ? Les pages hors menu (ex. Mon compte) sont ouvertes à tous. */
 export function peutAcceder(profil: ProfileCode, pathname: string): boolean {
   const section = SECTIONS_NAV.find((s) =>
