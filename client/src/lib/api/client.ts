@@ -167,6 +167,8 @@ export interface ApiClient {
     assign(id: Uuid, affectation: Affectation): Promise<User>;
     deactivate(id: Uuid): Promise<void>;
     activate(id: Uuid): Promise<void>;
+    /** Anonymisation irréversible d'un compte déjà désactivé (409 INVALID_STATE s'il est actif) */
+    anonymize(id: Uuid): Promise<User>;
   };
   teams: {
     list(departmentId?: Uuid): Promise<ListResponse<Team>>;
@@ -286,6 +288,7 @@ export const httpClient: ApiClient = {
     assign: (id, affectation) => request("POST", `/users/${id}/assignment`, { body: affectation }),
     deactivate: (id) => request("POST", `/users/${id}/deactivate`),
     activate: (id) => request("POST", `/users/${id}/activate`),
+    anonymize: (id) => request("POST", `/users/${id}/anonymize`),
   },
   teams: {
     list: (departmentId) => request("GET", "/teams", { query: { department_id: departmentId } }),

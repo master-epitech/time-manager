@@ -94,6 +94,8 @@ export type User = UserSummary & {
   profileCodes: ProfileCode[];
   authProvider: AuthProvider;
   invitationStatus: InvitationStatus;
+  /** Compte anonymisé à la fin de la durée de conservation (TM-68) : plus aucune donnée identifiante */
+  isAnonymized?: boolean;
 };
 
 export type Organisation = {

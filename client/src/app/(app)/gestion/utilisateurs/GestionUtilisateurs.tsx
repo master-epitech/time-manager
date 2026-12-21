@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Button, Card, Icon, Input, Select } from "@/components/ui";
 import { api, ApiError, type ListResponse, type ProfileCode, type Team, type User, type UserStatus } from "@/lib/api";
 import { LIBELLE_PROFIL } from "@/lib/auth/roles";
 import { useSession } from "@/lib/auth/SessionProvider";
-import { dateFr, equipesAutorisees, etatCompte, LIBELLE_CONTRAT } from "@/lib/comptes";
+import { dateFr, equipesAutorisees, etatCompte, LIBELLE_CONTRAT, peutAnonymiser } from "@/lib/comptes";
 import { cn } from "@/lib/cn";
 import { FormulaireCompte } from "./FormulaireCompte";
 import styles from "./page.module.css";
@@ -37,6 +37,16 @@ export function GestionUtilisateurs() {
   const [version, setVersion] = useState(0); // incrémentée après chaque modification pour recharger
   const [panneau, setPanneau] = useState<Panneau>(null);
   const [aConfirmer, setAConfirmer] = useState<string | null>(null);
+  // Anonymisation : confirmation explicite, l'action est irréversible
+  const [aAnonymiser, setAAnonymiser] = useState<User | null>(null);
+  const [confirmationLue, setConfirmationLue] = useState(false);
+  const [anonymisation, setAnonymisation] = useState(false);
+  const caseConfirmation = useRef<HTMLInputElement>(null);
+
+  // La confirmation s'affiche en haut de la liste : on y amène le focus (et la vue)
+  useEffect(() => {
+    if (aAnonymiser) caseConfirmation.current?.focus();
+  }, [aAnonymiser]);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,6 +101,27 @@ export function GestionUtilisateurs() {
     }
   }
 
+  async function anonymiser(compte: User) {
+    setAnonymisation(true);
+    try {
+      await api.users.anonymize(compte.id);
+      setMessage(`Compte ${compte.matricule} anonymisé : il apparaît désormais comme « Ancien salarié ».`);
+      setAAnonymiser(null);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setMessage(
+        e instanceof ApiError && e.code === "INVALID_STATE"
+          ? "Seul un compte désactivé peut être anonymisé."
+          : e instanceof ApiError
+            ? e.message
+            : "L'anonymisation a échoué.",
+      );
+      setAAnonymiser(null);
+    } finally {
+      setAnonymisation(false);
+    }
+  }
+
   function apresEnregistrement(compte: User, cree: boolean) {
     setPanneau(null);
     setMessage(
@@ -117,6 +148,41 @@ export function GestionUtilisateurs() {
         <p className={styles.message} role="status">
           <Icon name="check" /> {message}
         </p>
+      )}
+
+      {aAnonymiser && (
+        <Card titre={`Anonymiser le compte de ${aAnonymiser.firstName} ${aAnonymiser.lastName}`} className={styles.anonymisation}>
+          <p>
+            Le nom, l&apos;email, le matricule et le téléphone seront remplacés : le compte apparaîtra comme « Ancien
+            salarié ». Ses heures resteront dans les indicateurs globaux, sans permettre de l&apos;identifier.
+          </p>
+          <p>
+            <strong>Cette action est définitive.</strong> À faire à la fin de la durée de conservation des données (jusqu&apos;à
+            5 ans après le départ).
+          </p>
+          <label className={styles.case}>
+            <input
+              ref={caseConfirmation}
+              type="checkbox"
+              checked={confirmationLue}
+              onChange={(e) => setConfirmationLue(e.target.checked)}
+            />
+            Je confirme l&apos;anonymisation définitive du compte {aAnonymiser.matricule}
+          </label>
+          <div className={styles.actions}>
+            <Button
+              variant="danger"
+              chargement={anonymisation}
+              disabled={!confirmationLue}
+              onClick={() => anonymiser(aAnonymiser)}
+            >
+              Anonymiser
+            </Button>
+            <Button variant="secondaire" onClick={() => setAAnonymiser(null)} disabled={anonymisation}>
+              Annuler
+            </Button>
+          </div>
+        </Card>
       )}
 
       <div className={styles.grille}>
@@ -212,7 +278,9 @@ export function GestionUtilisateurs() {
                         </td>
                         <td>
                           <div className={styles.actions}>
-                            {aConfirmer === u.id ? (
+                            {u.isAnonymized ? (
+                              <span className={styles.discret}>Aucune action</span>
+                            ) : aConfirmer === u.id ? (
                               <>
                                 <Button variant="danger" taille="s" onClick={() => changerActivation(u)}>
                                   Confirmer
@@ -247,6 +315,20 @@ export function GestionUtilisateurs() {
                                     Réactiver
                                   </Button>
                                 )}
+                                {peutAnonymiser(u, gestionComplete) && (
+                                  <Button
+                                    variant="discret"
+                                    taille="s"
+                                    onClick={() => {
+                                      setAAnonymiser(u);
+                                      setConfirmationLue(false);
+                                      setMessage(null);
+                                    }}
+                                    aria-label={`Anonymiser ${nom}`}
+                                  >
+                                    Anonymiser
+                                  </Button>
+                                )}
                               </>
                             )}
                           </div>
@@ -274,8 +356,8 @@ export function GestionUtilisateurs() {
           )}
 
           <p className={styles.discret}>
-            Un compte désactivé ne peut plus se connecter ; son historique est conservé. Le matricule est unique et ne change
-            jamais.
+            Un compte désactivé ne peut plus se connecter ; son historique est conservé. À la fin de la durée de conservation,
+            la RH peut l&apos;anonymiser. Le matricule est unique et ne change jamais.
           </p>
         </section>
 

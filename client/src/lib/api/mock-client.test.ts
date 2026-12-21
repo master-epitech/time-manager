@@ -105,6 +105,25 @@ describe("gestion des comptes factice", () => {
     await api.users.activate(omar);
     expect((await api.users.get(omar)).isActive).toBe(true);
   });
+
+  it("anonymise un compte désactivé, et seulement lui (TM-68)", async () => {
+    const omar = "55555555-5555-5555-5555-555555555509";
+    // Le manager n'a pas ce droit, la RH oui
+    await connecter("karim.benali@trinity-market.example");
+    await api.users.deactivate(omar);
+    await expect(api.users.anonymize(omar)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await connecter("claire.fontaine@trinity-market.example");
+    const lea = "55555555-5555-5555-5555-555555555506";
+    await expect(api.users.anonymize(lea)).rejects.toMatchObject({ code: "INVALID_STATE" }); // encore actif
+    const anonyme = await api.users.anonymize(omar);
+    expect(anonyme).toMatchObject({ firstName: "Ancien", lastName: "salarié", isAnonymized: true, profileCodes: [] });
+    expect(anonyme.email).not.toContain("omar");
+    expect(anonyme.matricule).toMatch(/^ANON-/);
+    // Irréversible : ni réactivation ni seconde anonymisation
+    await expect(api.users.activate(omar)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    await expect(api.users.anonymize(omar)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
 });
 
 describe("gestion des équipes factice", () => {
