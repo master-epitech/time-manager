@@ -204,6 +204,9 @@ export type PlanningDay = {
   sessions: WorkSession[];
 };
 
+/** Planning d'un membre de l'équipe (GET /teams/:id/planning) */
+export type TeamPlanningRow = { user: UserSummary; days: PlanningDay[] };
+
 /**
  * Jour de télétravail (GET /me/telework) : un jour de la semaine sur une période.
  * Demande ponctuelle : startDate = endDate. En attente tant que validatedAt est vide.

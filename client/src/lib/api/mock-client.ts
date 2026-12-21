@@ -138,6 +138,27 @@ function prochainMatricule(): string {
 const sansAccents = (texte: string) => texte.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const duMoi = <T extends { userId: string }>(items: T[], userId: string) => items.filter((i) => i.userId === userId);
 
+/** Même construction que le back : férié, absence validée, télétravail validé, sessions du jour */
+function planningDe(userId: string, from: string, to: string): PlanningDay[] {
+  const plans = duMoi(teletravail, userId).filter((t) => t.validatedAt);
+  const validees = duMoi(absences, userId).filter((a) => a.status === "APPROUVEE");
+  const jours: PlanningDay[] = [];
+  for (let jour = from; jour <= to; jour = ajouterJours(jour, 1)) {
+    const enTeletravail = plans.some(
+      (t) => t.isoWeekday === jourSemaineIso(jour) && t.startDate <= jour && (!t.endDate || jour <= t.endDate),
+    );
+    jours.push({
+      date: jour,
+      workMode: enTeletravail ? "REMOTE" : "BUREAU",
+      holiday: mocks.JOURS_FERIES[jour] ?? null,
+      absence: validees.find((a) => a.startDate <= jour && jour <= a.endDate)?.typeLabel ?? null,
+      sessions: duMoi(sessions, userId).filter((s) => s.workDate === jour),
+    });
+  }
+  return jours;
+}
+
+
 export const mockClient: ApiClient = {
   auth: {
     async login({ email, password }) {
@@ -233,26 +254,9 @@ export const mockClient: ApiClient = {
   },
 
   planning: {
-    /** Même construction que le back : férié, absence validée, télétravail validé, sessions du jour */
     async mine({ from, to }) {
       await attendre();
-      const { user } = utilisateurConnecte();
-      const plans = duMoi(teletravail, user.id).filter((t) => t.validatedAt);
-      const validees = duMoi(absences, user.id).filter((a) => a.status === "APPROUVEE");
-      const jours: PlanningDay[] = [];
-      for (let jour = from; jour <= to; jour = ajouterJours(jour, 1)) {
-        const enTeletravail = plans.some(
-          (t) => t.isoWeekday === jourSemaineIso(jour) && t.startDate <= jour && (!t.endDate || jour <= t.endDate),
-        );
-        jours.push({
-          date: jour,
-          workMode: enTeletravail ? "REMOTE" : "BUREAU",
-          holiday: mocks.JOURS_FERIES[jour] ?? null,
-          absence: validees.find((a) => a.startDate <= jour && jour <= a.endDate)?.typeLabel ?? null,
-          sessions: duMoi(sessions, user.id).filter((s) => s.workDate === jour),
-        });
-      }
-      return liste(jours);
+      return liste(planningDe(utilisateurConnecte().user.id, from, to));
     },
   },
 
@@ -489,6 +493,12 @@ export const mockClient: ApiClient = {
   },
 
   teams: {
+    async planning(id, { from, to }) {
+      await attendre();
+      membresDuPerimetre(id); // 403 hors de mes équipes
+      const membres = utilisateurs.filter((u) => u.teamId === id && u.isActive);
+      return liste(membres.map((u) => ({ user: mocks.resume(u), days: planningDe(u.id, from, to) })));
+    },
     async list(departmentId) {
       await attendre();
       utilisateurConnecte();

@@ -23,6 +23,7 @@ import type {
   MicrosoftConfig,
   NotificationList,
   PlanningDay,
+  TeamPlanningRow,
   TeleworkPlan,
   Profile,
   ProfileCode,
@@ -176,6 +177,8 @@ export interface ApiClient {
     addMembers(id: Uuid, userIds: Uuid[]): Promise<Team>;
     removeMember(id: Uuid, userId: Uuid): Promise<void>;
     setManager(id: Uuid, nomination: NominationManager): Promise<void>;
+    /** Planning de chaque membre actif : lieu, absences validées, sessions pointées, jour par jour */
+    planning(id: Uuid, periode: Periode): Promise<ListResponse<TeamPlanningRow>>;
   };
   departments: {
     list(): Promise<ListResponse<Department>>;
@@ -292,6 +295,7 @@ export const httpClient: ApiClient = {
     addMembers: (id, userIds) => request("POST", `/teams/${id}/members`, { body: { userIds } }),
     removeMember: (id, userId) => request("DELETE", `/teams/${id}/members/${userId}`),
     setManager: (id, nomination) => request("POST", `/teams/${id}/manager`, { body: nomination }),
+    planning: (id, periode) => request("GET", `/teams/${id}/planning`, { query: periodeQuery(periode) }),
   },
   departments: {
     list: () => request("GET", "/departments"),
