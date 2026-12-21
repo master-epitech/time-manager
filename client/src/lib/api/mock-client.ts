@@ -2,8 +2,19 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import { joursOuvres } from "@/lib/temps";
-import type { Absence, Anomaly, ClockEvent, CorrectionRequest, Kpis, MeContext, Team, User, WorkSession } from "./types";
+import { ajouterJours, joursOuvres } from "@/lib/temps";
+import type {
+  Absence,
+  Anomaly,
+  ClockEvent,
+  CorrectionRequest,
+  Kpis,
+  MeContext,
+  PlanningDay,
+  Team,
+  User,
+  WorkSession,
+} from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -216,6 +227,28 @@ export const mockClient: ApiClient = {
       await attendre();
       const { user } = utilisateurConnecte();
       return liste(duMoi(sessions, user.id).filter((s) => s.workDate >= from && s.workDate <= to));
+    },
+  },
+
+  planning: {
+    /** Même construction que le back : férié, absence validée, télétravail validé, sessions du jour */
+    async mine({ from, to }) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const teletravail = mocks.TELETRAVAIL_VALIDE[user.id] ?? [];
+      const validees = duMoi(absences, user.id).filter((a) => a.status === "APPROUVEE");
+      const jours: PlanningDay[] = [];
+      for (let jour = from; jour <= to; jour = ajouterJours(jour, 1)) {
+        const isoJour = ((new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+        jours.push({
+          date: jour,
+          workMode: teletravail.includes(isoJour) ? "REMOTE" : "BUREAU",
+          holiday: mocks.JOURS_FERIES[jour] ?? null,
+          absence: validees.find((a) => a.startDate <= jour && jour <= a.endDate)?.typeLabel ?? null,
+          sessions: duMoi(sessions, user.id).filter((s) => s.workDate === jour),
+        });
+      }
+      return liste(jours);
     },
   },
 

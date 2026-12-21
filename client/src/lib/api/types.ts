@@ -191,6 +191,19 @@ export type WorkSession = {
   workMode: WorkMode;
 };
 
+/* ---------- Planning ---------- */
+/** Un jour du planning (GET /me/planning) : lieu prévu, férié, absence validée et sessions pointées */
+export type PlanningDay = {
+  date: IsoDate;
+  /** Lieu prévu : télétravail si un jour de télétravail validé tombe ce jour-là */
+  workMode: WorkMode;
+  /** Libellé du jour férié, sinon null */
+  holiday?: string | null;
+  /** Libellé de l'absence validée, sinon null */
+  absence?: string | null;
+  sessions: WorkSession[];
+};
+
 /* ---------- Absences et soldes ---------- */
 export type AbsenceType = { id: number; code: string; label: string; hasCounter: boolean };
 

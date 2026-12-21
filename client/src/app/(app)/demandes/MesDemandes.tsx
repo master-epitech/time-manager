@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Badge, Button, Card, Icon, type IconName } from "@/components/ui";
@@ -42,7 +43,9 @@ export function MesDemandes() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [onglet, setOnglet] = useState<Onglet>("TOUTES");
-  const [formulaireOuvert, setFormulaireOuvert] = useState(false);
+  // « /demandes?nouvelle=1 » (depuis Mon planning) ouvre directement le formulaire
+  const parametres = useSearchParams();
+  const [formulaireOuvert, setFormulaireOuvert] = useState(parametres.has("nouvelle"));
   const [message, setMessage] = useState<string | null>(null);
   const [annulation, setAnnulation] = useState<string | null>(null);
 
