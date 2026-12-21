@@ -2,7 +2,7 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import { ajouterJours, joursOuvres } from "@/lib/temps";
+import { ajouterJours, jourSemaineIso, joursOuvres } from "@/lib/temps";
 import type {
   Absence,
   Anomaly,
@@ -11,6 +11,7 @@ import type {
   Kpis,
   MeContext,
   PlanningDay,
+  TeleworkPlan,
   Team,
   User,
   WorkSession,
@@ -42,6 +43,7 @@ let utilisateurs: User[] = mocks.UTILISATEURS.map((u) => ({ ...u }));
 let equipesBrutes: Team[] = mocks.EQUIPES.map((e) => ({ ...e }));
 /* Demandes modifiables pendant la session de démo (création, annulation, validation) */
 let absences: Absence[] = mocks.ABSENCES.map((a) => ({ ...a }));
+let teletravail: TeleworkPlan[] = mocks.TELETRAVAIL.map((t) => ({ ...t }));
 let corrections: CorrectionRequest[] = mocks.CORRECTIONS.map((c) => ({ ...c }));
 let anomalies: Anomaly[] = mocks.ANOMALIES.map((a) => ({ ...a }));
 
@@ -235,20 +237,44 @@ export const mockClient: ApiClient = {
     async mine({ from, to }) {
       await attendre();
       const { user } = utilisateurConnecte();
-      const teletravail = mocks.TELETRAVAIL_VALIDE[user.id] ?? [];
+      const plans = duMoi(teletravail, user.id).filter((t) => t.validatedAt);
       const validees = duMoi(absences, user.id).filter((a) => a.status === "APPROUVEE");
       const jours: PlanningDay[] = [];
       for (let jour = from; jour <= to; jour = ajouterJours(jour, 1)) {
-        const isoJour = ((new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+        const enTeletravail = plans.some(
+          (t) => t.isoWeekday === jourSemaineIso(jour) && t.startDate <= jour && (!t.endDate || jour <= t.endDate),
+        );
         jours.push({
           date: jour,
-          workMode: teletravail.includes(isoJour) ? "REMOTE" : "BUREAU",
+          workMode: enTeletravail ? "REMOTE" : "BUREAU",
           holiday: mocks.JOURS_FERIES[jour] ?? null,
           absence: validees.find((a) => a.startDate <= jour && jour <= a.endDate)?.typeLabel ?? null,
           sessions: duMoi(sessions, user.id).filter((s) => s.workDate === jour),
         });
       }
       return liste(jours);
+    },
+  },
+
+  telework: {
+    async mine() {
+      await attendre();
+      return liste(duMoi(teletravail, utilisateurConnecte().user.id));
+    },
+    async requestDay(jour) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const demande: TeleworkPlan = {
+        id: `tp-${Date.now()}`,
+        userId: user.id,
+        isoWeekday: jourSemaineIso(jour),
+        startDate: jour,
+        endDate: jour,
+        validatedBy: null,
+        validatedAt: null,
+      };
+      teletravail = [...teletravail, demande];
+      return demande;
     },
   },
 

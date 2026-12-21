@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Badge, Button, Card, Icon, type IconName } from "@/components/ui";
 import { api, ApiError, type AbsenceType, type LeaveBalance } from "@/lib/api";
-import type { Absence, CorrectionRequest, RequestStatus } from "@/lib/api/types";
+import type { Absence, CorrectionRequest, RequestStatus, TeleworkPlan } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { cn } from "@/lib/cn";
 import {
@@ -14,10 +14,15 @@ import {
   messageErreurDemande,
   versDemandes,
   type Demande,
+  type NatureDemande,
   type Onglet,
 } from "@/lib/demandes";
+import { jourIso } from "@/lib/temps";
 import { FormulaireDemande } from "./FormulaireDemande";
 import styles from "./page.module.css";
+
+/** Couleur et icône de chaque nature de demande */
+const DOMAINE_NATURE = { ABSENCE: "conges", CORRECTION: "temps", TELETRAVAIL: "teletravail" } as const;
 
 const ICONE_STATUT: Record<RequestStatus, IconName> = { EN_ATTENTE: "clock", APPROUVEE: "check", REFUSEE: "warning" };
 
@@ -32,6 +37,7 @@ type Donnees = {
   corrections: CorrectionRequest[];
   soldes: LeaveBalance[];
   types: AbsenceType[];
+  teletravail: TeleworkPlan[];
 };
 
 export function MesDemandes() {
@@ -43,9 +49,11 @@ export function MesDemandes() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [onglet, setOnglet] = useState<Onglet>("TOUTES");
-  // « /demandes?nouvelle=1 » (depuis Mon planning) ouvre directement le formulaire
+  // « /demandes?nouvelle=1 » (depuis Mon planning) ouvre directement le formulaire ;
+  // « ?nouvelle=teletravail » l'ouvre sur une demande de télétravail
   const parametres = useSearchParams();
   const [formulaireOuvert, setFormulaireOuvert] = useState(parametres.has("nouvelle"));
+  const natureInitiale: NatureDemande = parametres.get("nouvelle") === "teletravail" ? "TELETRAVAIL" : "ABSENCE";
   const [message, setMessage] = useState<string | null>(null);
   const [annulation, setAnnulation] = useState<string | null>(null);
 
@@ -57,10 +65,17 @@ export function MesDemandes() {
       // Les soldes et les types servent au formulaire : leur échec n'empêche pas d'afficher la liste
       api.absences.myBalances(annee).catch(() => ({ data: [] as LeaveBalance[] })),
       api.absences.types().catch(() => ({ data: [] as AbsenceType[] })),
+      api.telework.mine().catch(() => ({ data: [] as TeleworkPlan[] })),
     ])
-      .then(([absences, corrections, soldes, types]) => {
+      .then(([absences, corrections, soldes, types, teletravail]) => {
         if (!actif) return;
-        setDonnees({ absences: absences.data, corrections: corrections.data, soldes: soldes.data, types: types.data });
+        setDonnees({
+          absences: absences.data,
+          corrections: corrections.data,
+          soldes: soldes.data,
+          types: types.data,
+          teletravail: teletravail.data,
+        });
         setErreur(null);
       })
       .catch((e) => actif && setErreur(e instanceof ApiError ? e.message : "Impossible de charger vos demandes."));
@@ -70,7 +85,7 @@ export function MesDemandes() {
   }, [annee, version]);
 
   const demandes = useMemo(
-    () => (donnees ? versDemandes(donnees.absences, donnees.corrections, fuseau) : []),
+    () => (donnees ? versDemandes(donnees.absences, donnees.corrections, fuseau, donnees.teletravail) : []),
     [donnees, fuseau],
   );
   const visibles = filtrerDemandes(demandes, onglet);
@@ -100,7 +115,7 @@ export function MesDemandes() {
     <>
       <PageHeader
         titre="Mes demandes"
-        sousTitre="Congés, absences et corrections de pointage"
+        sousTitre="Congés, absences, télétravail et corrections de pointage"
         actions={
           !formulaireOuvert && (
             <Button onClick={() => {
@@ -146,6 +161,9 @@ export function MesDemandes() {
         <FormulaireDemande
           types={donnees.types}
           soldes={donnees.soldes}
+          teletravail={donnees.teletravail}
+          natureInitiale={natureInitiale}
+          aujourdhui={jourIso(new Date(), fuseau)}
           onEnvoye={apresEnvoi}
           onAnnuler={() => setFormulaireOuvert(false)}
         />
@@ -176,7 +194,7 @@ export function MesDemandes() {
           <p className={styles.vide}>
             {onglet === "EN_ATTENTE"
               ? "Aucune demande en attente."
-              : "Aucune demande pour le moment. Utilisez « Nouvelle demande » pour poser un congé ou corriger un pointage."}
+              : "Aucune demande pour le moment. Utilisez « Nouvelle demande » pour poser un congé, demander un jour de télétravail ou corriger un pointage."}
           </p>
         )}
 
@@ -199,7 +217,7 @@ export function MesDemandes() {
                 {visibles.map((d) => (
                   <tr key={`${d.nature}-${d.id}`}>
                     <th scope="row">
-                      <Badge domaine={d.nature === "ABSENCE" ? "conges" : "temps"}>{d.type}</Badge>
+                      <Badge domaine={DOMAINE_NATURE[d.nature]}>{d.type}</Badge>
                     </th>
                     <td className={styles.mono}>{d.detail}</td>
                     <td className={styles.discret}>{d.commentaire ?? "—"}</td>

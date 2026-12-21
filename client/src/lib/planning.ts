@@ -2,7 +2,8 @@
  * Règles de l'écran « Mon planning » (TM-125) : calendrier du mois, du lundi au dimanche,
  * construit à partir des jours renvoyés par GET /me/planning et des demandes de congé en attente.
  */
-import type { Absence, PlanningDay, WorkSession } from "@/lib/api/types";
+import type { Absence, PlanningDay, TeleworkPlan, WorkSession } from "@/lib/api/types";
+import { couvre } from "@/lib/teletravail";
 import { ajouterJours, lundiDe } from "@/lib/temps";
 
 /** Une case du calendrier */
@@ -19,6 +20,8 @@ export type CaseJour = {
   congeEnAttente: string | null;
   /** Télétravail validé ce jour-là (hors week-end, férié et absence) */
   teletravail: boolean;
+  /** Télétravail demandé pour ce jour, pas encore validé (TM-101) */
+  teletravailEnAttente: boolean;
   /** Jour à venir */
   aVenir: boolean;
   sessions: WorkSession[];
@@ -75,9 +78,11 @@ export function construireGrille(
   jours: PlanningDay[],
   demandes: Absence[],
   aujourdhui: string,
+  teletravail: TeleworkPlan[] = [],
 ): CaseJour[][] {
   const parJour = new Map(jours.map((j) => [j.date, j]));
   const enAttente = demandes.filter((a) => a.status === "EN_ATTENTE");
+  const teletravailEnAttente = teletravail.filter((t) => !t.validatedAt);
   const { debut, fin } = bornesGrille(premier);
   const mois = premier.slice(0, 7);
 
@@ -106,6 +111,12 @@ export function construireGrille(
                 ?.typeLabel ?? null),
           teletravail:
             p?.workMode === "REMOTE" && !weekend && !ferie && !absence,
+          teletravailEnAttente:
+            p?.workMode !== "REMOTE" &&
+            !weekend &&
+            !ferie &&
+            !absence &&
+            teletravailEnAttente.some((t) => couvre(t, jour)),
           aVenir: jour > aujourdhui,
           sessions,
           minutes: sessions

@@ -1,14 +1,15 @@
 /**
- * Règles d'affichage de l'écran « Mes demandes » (TM-122) : absences et corrections de pointage
- * réunies dans une seule liste, triées, filtrées, et messages d'erreur métier.
+ * Règles d'affichage de l'écran « Mes demandes » (TM-122) : absences, corrections de pointage
+ * et télétravail (TM-101) réunis dans une seule liste, triés, filtrés, et messages d'erreur métier.
  */
 import { ApiError } from "@/lib/api";
-import type { Absence, CorrectionRequest, RequestStatus } from "@/lib/api/types";
+import type { Absence, CorrectionRequest, RequestStatus, TeleworkPlan } from "@/lib/api/types";
+import { detailTeletravail, statutTeletravail } from "@/lib/teletravail";
 import { formatHeure } from "@/lib/temps";
 
 export { joursOuvres } from "@/lib/temps";
 
-export type NatureDemande = "ABSENCE" | "CORRECTION";
+export type NatureDemande = "ABSENCE" | "CORRECTION" | "TELETRAVAIL";
 export type Onglet = "TOUTES" | "EN_ATTENTE" | "TRAITEES";
 
 /** Une ligne de la liste « Mes demandes », quelle que soit sa nature */
@@ -61,8 +62,13 @@ export function detailCorrection(
   return morceaux.join(" · ");
 }
 
-/** Réunit absences et corrections : demandes en attente d'abord, puis les plus récentes */
-export function versDemandes(absences: Absence[], corrections: CorrectionRequest[], fuseau?: string): Demande[] {
+/** Réunit absences, corrections et télétravail : demandes en attente d'abord, puis les plus récentes */
+export function versDemandes(
+  absences: Absence[],
+  corrections: CorrectionRequest[],
+  fuseau?: string,
+  teletravail: TeleworkPlan[] = [],
+): Demande[] {
   const lignes: Demande[] = [
     ...absences.map((a) => ({
       id: a.id,
@@ -82,6 +88,16 @@ export function versDemandes(absences: Absence[], corrections: CorrectionRequest
       jour: c.workDate,
       statut: c.status,
       commentaire: c.reason ?? null,
+      annulable: false,
+    })),
+    ...teletravail.map((t) => ({
+      id: t.id,
+      nature: "TELETRAVAIL" as const,
+      type: "Télétravail",
+      detail: detailTeletravail(t),
+      jour: t.startDate,
+      statut: statutTeletravail(t),
+      commentaire: null,
       annulable: false,
     })),
   ];

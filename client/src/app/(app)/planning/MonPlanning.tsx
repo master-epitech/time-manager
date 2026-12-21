@@ -4,7 +4,13 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Button, Card, Icon } from "@/components/ui";
-import { api, ApiError, type Absence, type PlanningDay } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  type Absence,
+  type PlanningDay,
+  type TeleworkPlan,
+} from "@/lib/api";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { cn } from "@/lib/cn";
 import { useMaintenant } from "@/lib/hooks/useMaintenant";
@@ -27,7 +33,11 @@ import styles from "./page.module.css";
 
 const JOURS_SEMAINE = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."];
 
-type Donnees = { jours: PlanningDay[]; demandes: Absence[] };
+type Donnees = {
+  jours: PlanningDay[];
+  demandes: Absence[];
+  teletravail: TeleworkPlan[];
+};
 
 export function MonPlanning() {
   const { session } = useSession();
@@ -53,12 +63,17 @@ export function MonPlanning() {
       api.planning.mine({ from: debut, to: fin }),
       // Les congés en attente sont un plus : leur échec n'empêche pas d'afficher le planning
       api.absences.mine().catch(() => ({ data: [] as Absence[] })),
+      api.telework.mine().catch(() => ({ data: [] as TeleworkPlan[] })),
     ])
-      .then(([planning, demandes]) => {
+      .then(([planning, demandes, teletravail]) => {
         if (!actif) return;
         setDonnees((d) => ({
           ...d,
-          [premier]: { jours: planning.data, demandes: demandes.data },
+          [premier]: {
+            jours: planning.data,
+            demandes: demandes.data,
+            teletravail: teletravail.data,
+          },
         }));
         setErreur(null);
       })
@@ -80,7 +95,13 @@ export function MonPlanning() {
   const semaines = useMemo(
     () =>
       mois
-        ? construireGrille(premier, mois.jours, mois.demandes, aujourdhui)
+        ? construireGrille(
+            premier,
+            mois.jours,
+            mois.demandes,
+            aujourdhui,
+            mois.teletravail,
+          )
         : [],
     [mois, premier, aujourdhui],
   );
@@ -159,6 +180,12 @@ export function MonPlanning() {
             <Card titre="Faire une demande">
               <div className={styles.demandes}>
                 <Link
+                  href="/demandes?nouvelle=teletravail"
+                  className={cn(styles.demande, styles.demandeTeletravail)}
+                >
+                  <Icon name="house" size={18} /> Télétravail exceptionnel
+                </Link>
+                <Link
                   href="/demandes?nouvelle=1"
                   className={cn(styles.demande, styles.demandeConge)}
                 >
@@ -208,7 +235,7 @@ export function MonPlanning() {
                   Jour sans marque = bureau
                 </li>
                 <li className={styles.texteTeletravail}>
-                  <Icon name="house" size={16} /> Télétravail validé
+                  <Icon name="house" size={16} /> Télétravail (pointillés = en attente)
                 </li>
                 <li className={styles.texteConge}>
                   <Icon name="sun" size={16} /> Congé (pointillés = en attente)
@@ -267,6 +294,12 @@ function Jour({ c, fuseau }: { c: CaseJour; fuseau: string }) {
           <span className={cn(styles.marque, styles.marqueTeletravail)}>
             <Icon name="house" size={12} />{" "}
             {c.aVenir ? "Télétravail prévu" : "Télétravail"}
+          </span>
+        )}
+        {c.teletravailEnAttente && (
+          <span className={cn(styles.marque, styles.marqueTeletravailAttente)}>
+            <Icon name="house" size={12} /> Télétravail
+            <span className="sr-only"> (en attente de validation)</span>
           </span>
         )}
       </div>

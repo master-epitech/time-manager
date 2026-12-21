@@ -20,6 +20,11 @@ export function ajouterJours(jour: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Jour de la semaine ISO d'un jour "2026-12-23" : 1 = lundi … 7 = dimanche */
+export function jourSemaineIso(jour: string): number {
+  return ((new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+}
+
 /** Lundi de la semaine d'un jour ISO */
 export function lundiDe(jour: string): string {
   const jourSemaine = new Date(`${jour}T12:00:00Z`).getUTCDay(); // 0 = dimanche
