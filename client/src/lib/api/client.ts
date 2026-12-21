@@ -183,6 +183,8 @@ export interface ApiClient {
     refuserAbsence(absenceId: Uuid, motif: string): Promise<Absence>;
     approuverCorrection(correctionId: Uuid, note?: string): Promise<CorrectionRequest>;
     refuserCorrection(correctionId: Uuid, motif: string): Promise<CorrectionRequest>;
+    /** Classe une anomalie (traitée), avec un commentaire */
+    classerAnomalie(anomalieId: Uuid, commentaire: string): Promise<Anomaly>;
   };
 }
 
@@ -287,6 +289,7 @@ export const httpClient: ApiClient = {
     refuserAbsence: (id, motif) => request("POST", `/absences/${id}/reject`, { body: { reason: motif } }),
     approuverCorrection: (id, note) => request("POST", `/corrections/${id}/approve`, { body: { note } }),
     refuserCorrection: (id, motif) => request("POST", `/corrections/${id}/reject`, { body: { note: motif } }),
+    classerAnomalie: (id, commentaire) => request("POST", `/anomalies/${id}/resolve`, { body: { note: commentaire } }),
   },
 };
 
