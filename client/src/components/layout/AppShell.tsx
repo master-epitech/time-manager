@@ -4,17 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui";
-import { USE_MOCK_API } from "@/lib/api/config";
 import { useSession } from "@/lib/auth/SessionProvider";
-import { peutAcceder, type CompteurNav } from "@/lib/navigation";
+import { aDesCompteurs, peutAcceder } from "@/lib/navigation";
+import { useCompteursNav } from "@/lib/useCompteursNav";
 import { Sidebar } from "./Sidebar";
 import styles from "./AppShell.module.css";
-
-/**
- * Pastilles du menu manager (demandes à valider, anomalies) : affichées avec les données factices
- * uniquement, en attendant les écrans « À valider » et « Anomalies » branchés sur l'API.
- */
-const COMPTEURS: Record<CompteurNav, number> = USE_MOCK_API ? { aValider: 5, anomalies: 4 } : { aValider: 0, anomalies: 0 };
 
 /**
  * Squelette de toutes les pages connectées : menu de gauche + zone de contenu.
@@ -23,6 +17,9 @@ const COMPTEURS: Record<CompteurNav, number> = USE_MOCK_API ? { aValider: 5, ano
 export function AppShell({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const pathname = usePathname();
+  // Pastilles « À valider » et « Anomalies », lues sur l'API pour les profils qui les voient (TM-126)
+  const me = session.statut === "connecte" ? session.me : null;
+  const compteurs = useCompteursNav(me && aDesCompteurs(me.activeProfile.code) ? me.features : null, pathname);
 
   // Pendant le chargement ou la redirection vers /connexion : rien de sensible à l'écran
   if (session.statut !== "connecte") {
@@ -42,7 +39,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#contenu" className={styles.evitement}>
         Aller au contenu
       </a>
-      <Sidebar me={session.me} compteurs={COMPTEURS} />
+      <Sidebar me={session.me} compteurs={compteurs} />
       <main id="contenu" className={styles.contenu} tabIndex={-1}>
         {autorise ? (
           children

@@ -8,6 +8,7 @@ import { api, ApiError, type Anomaly } from "@/lib/api";
 import { toutesLesPages } from "@/lib/api/pagination";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { cn } from "@/lib/cn";
+import { signalerChangementCompteurs } from "@/lib/compteurs";
 import {
   debutPeriode,
   filtrerLignes,
@@ -77,6 +78,7 @@ export function AnomaliesEquipe() {
       setMessage(`Anomalie de ${classement.ligne.employe} classée.`);
       setClassement(null);
       setVersion((v) => v + 1);
+      signalerChangementCompteurs();
     } catch (e) {
       setErreur(messageErreurDemande(e));
     } finally {

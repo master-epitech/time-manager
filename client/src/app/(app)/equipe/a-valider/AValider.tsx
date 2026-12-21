@@ -8,6 +8,7 @@ import { toutesLesPages } from "@/lib/api/pagination";
 import type { Absence, CorrectionRequest } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { cn } from "@/lib/cn";
+import { signalerChangementCompteurs } from "@/lib/compteurs";
 import {
   deciderEnLot,
   filtrerAValider,
@@ -108,6 +109,7 @@ export function AValider() {
     setRefus(null);
     setEnCours(null);
     setVersion((v) => v + 1);
+    signalerChangementCompteurs();
   }
 
   const reussites = bilan?.resultats.filter((r) => r.ok).length ?? 0;
