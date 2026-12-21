@@ -2,7 +2,8 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import type { ClockEvent, Kpis, MeContext, Team, User, WorkSession } from "./types";
+import { joursOuvres } from "@/lib/temps";
+import type { Absence, ClockEvent, CorrectionRequest, Kpis, MeContext, Team, User, WorkSession } from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -28,6 +29,9 @@ const COMPTES: Record<string, MeContext> = {
 let sessions: WorkSession[] = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
 let utilisateurs: User[] = mocks.UTILISATEURS.map((u) => ({ ...u }));
 let equipesBrutes: Team[] = mocks.EQUIPES.map((e) => ({ ...e }));
+/* Demandes modifiables pendant la session de démo (création, annulation, validation) */
+let absences: Absence[] = mocks.ABSENCES.map((a) => ({ ...a }));
+let corrections: CorrectionRequest[] = mocks.CORRECTIONS.map((c) => ({ ...c }));
 
 function erreur(status: number, code: string, details?: unknown): ApiError {
   return new ApiError(status, code, messageFor(code), details);
@@ -217,7 +221,7 @@ export const mockClient: ApiClient = {
   absences: {
     async mine() {
       await attendre();
-      return liste(duMoi(mocks.ABSENCES, utilisateurConnecte().user.id));
+      return liste(duMoi(absences, utilisateurConnecte().user.id));
     },
     async myBalances(period) {
       await attendre();
@@ -233,7 +237,15 @@ export const mockClient: ApiClient = {
       const { user } = utilisateurConnecte();
       const type = mocks.TYPES_ABSENCE.find((t) => t.id === absence.typeId);
       if (!type || absence.endDate < absence.startDate) throw erreur(400, "VALIDATION_ERROR");
-      return {
+      const chevauche = absences.some(
+        (a) =>
+          a.userId === user.id &&
+          a.status !== "REFUSEE" &&
+          a.startDate <= absence.endDate &&
+          a.endDate >= absence.startDate,
+      );
+      if (chevauche) throw erreur(409, "ABSENCE_OVERLAP");
+      const nouvelle: Absence = {
         id: crypto.randomUUID(),
         userId: user.id,
         typeId: type.id,
@@ -241,10 +253,22 @@ export const mockClient: ApiClient = {
         typeLabel: type.label,
         startDate: absence.startDate,
         endDate: absence.endDate,
+        user: resumeDe(user.id),
         reason: absence.reason ?? null,
         status: "EN_ATTENTE",
-        daysCount: 1 + Math.round((Date.parse(absence.endDate) - Date.parse(absence.startDate)) / 86_400_000),
+        daysCount: Math.max(1, joursOuvres(absence.startDate, absence.endDate)),
       };
+      absences = [...absences, nouvelle];
+      return nouvelle;
+    },
+    async cancel(absenceId) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const absence = absences.find((a) => a.id === absenceId);
+      if (!absence) throw erreur(404, "NOT_FOUND");
+      if (absence.userId !== user.id) throw erreur(403, "FORBIDDEN");
+      if (absence.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+      absences = absences.filter((a) => a.id !== absenceId);
     },
   },
 
@@ -255,12 +279,20 @@ export const mockClient: ApiClient = {
     },
     async myCorrections() {
       await attendre();
-      return liste(duMoi(mocks.CORRECTIONS, utilisateurConnecte().user.id));
+      return liste(duMoi(corrections, utilisateurConnecte().user.id));
     },
     async requestCorrection(correction) {
       await attendre();
       const { user } = utilisateurConnecte();
-      return { id: crypto.randomUUID(), userId: user.id, ...correction, status: "EN_ATTENTE" };
+      const nouvelle: CorrectionRequest = {
+        id: crypto.randomUUID(),
+        userId: user.id,
+        user: resumeDe(user.id),
+        ...correction,
+        status: "EN_ATTENTE",
+      };
+      corrections = [...corrections, nouvelle];
+      return nouvelle;
     },
   },
 
@@ -509,7 +541,7 @@ export const mockClient: ApiClient = {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
       // Une absence est retenue si elle chevauche la période demandée
-      const resultats = mocks.ABSENCES.filter(
+      const resultats = absences.filter(
         (a) =>
           membres.has(a.userId) &&
           (!f.status || a.status === f.status) &&
@@ -526,8 +558,57 @@ export const mockClient: ApiClient = {
       );
       return paginer(resultats, f.page, f.pageSize);
     },
+    async corrections(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      return paginer(
+        corrections.filter((c) => membres.has(c.userId) && (!f.status || c.status === f.status)),
+        f.page,
+        f.pageSize,
+      );
+    },
+  },
+
+  validations: {
+    async approuverAbsence(id) {
+      return decider(absences, id, "APPROUVEE", (liste) => (absences = liste));
+    },
+    async refuserAbsence(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(absences, id, "REFUSEE", (liste) => (absences = liste));
+    },
+    async approuverCorrection(id) {
+      return decider(corrections, id, "APPROUVEE", (liste) => (corrections = liste));
+    },
+    async refuserCorrection(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(corrections, id, "REFUSEE", (liste) => (corrections = liste));
+    },
   },
 };
+
+/** Décision sur une demande : même règles que l'API (périmètre, demande encore en attente) */
+async function decider<T extends { id: string; userId: string; status: string }>(
+  liste: T[],
+  id: string,
+  statut: "APPROUVEE" | "REFUSEE",
+  enregistrer: (liste: T[]) => void,
+): Promise<T> {
+  await attendre();
+  const demande = liste.find((d) => d.id === id);
+  if (!demande) throw erreur(404, "NOT_FOUND");
+  if (!membresDuPerimetre().has(demande.userId)) throw erreur(403, "FORBIDDEN");
+  if (demande.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+  const decidee = { ...demande, status: statut };
+  enregistrer(liste.map((d) => (d.id === id ? decidee : d)));
+  return decidee;
+}
+
+/** Résumé d'un compte, joint aux demandes comme le fait l'API */
+function resumeDe(userId: string) {
+  const u = utilisateurs.find((x) => x.id === userId);
+  return u ? mocks.resume(u) : undefined;
+}
 
 /** Comptes du périmètre demandé, limités à ce que l'utilisateur connecté a le droit de voir */
 function membresDuPerimetre(teamId?: string): Set<string> {
@@ -610,7 +691,7 @@ function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }):
     presenceRate: joursOuvres > 0 && membres.size > 0 ? Math.round((presences.size / (joursOuvres * membres.size)) * 1000) / 10 : null,
     lateCount: retards,
     overtimeMinutes: heuresSup,
-    absenceCount: mocks.ABSENCES.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
+    absenceCount: absences.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
     anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
     // RGPD : pas de moyenne de groupe sous 3 personnes
     anonymized: membres.size < 3,
