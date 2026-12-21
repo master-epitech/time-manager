@@ -1,3 +1,4 @@
+import { jourSemaineIso } from "@/lib/temps";
 import { request } from "./http";
 import { clearToken, setToken } from "./session";
 import type {
@@ -22,6 +23,7 @@ import type {
   MicrosoftConfig,
   NotificationList,
   PlanningDay,
+  TeleworkPlan,
   Profile,
   ProfileCode,
   Team,
@@ -130,6 +132,12 @@ export interface ApiClient {
     /** Jours du planning de l'utilisateur connecté, bornes incluses */
     mine(periode: Periode): Promise<ListResponse<PlanningDay>>;
   };
+  telework: {
+    /** Mes jours de télétravail, réguliers ou ponctuels, validés ou en attente */
+    mine(): Promise<ListResponse<TeleworkPlan>>;
+    /** Demande ponctuelle : un seul jour, à valider par le manager */
+    requestDay(jour: IsoDate): Promise<TeleworkPlan>;
+  };
   absences: {
     mine(): Promise<ListResponse<Absence>>;
     myBalances(period: string): Promise<ListResponse<LeaveBalance>>;
@@ -231,6 +239,11 @@ export const httpClient: ApiClient = {
   },
   planning: {
     mine: (periode) => request("GET", "/me/planning", { query: periodeQuery(periode) }),
+  },
+  telework: {
+    mine: () => request("GET", "/me/telework"),
+    requestDay: (jour) =>
+      request("POST", "/me/telework", { body: { isoWeekday: jourSemaineIso(jour), startDate: jour, endDate: jour } }),
   },
   absences: {
     mine: () => request("GET", "/me/absences"),

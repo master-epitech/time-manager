@@ -2,14 +2,20 @@
 
 import { useState, type FormEvent } from "react";
 import { Button, Card, Icon, Input, Select } from "@/components/ui";
-import { api, type AbsenceType, type LeaveBalance } from "@/lib/api";
+import { api, type AbsenceType, type LeaveBalance, type TeleworkPlan } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { joursOuvres, messageErreurDemande, type NatureDemande } from "@/lib/demandes";
+import { verifierJourTeletravail } from "@/lib/teletravail";
 import styles from "./page.module.css";
 
 type Props = {
   types: AbsenceType[];
   soldes: LeaveBalance[];
+  /** Jours de télétravail déjà demandés ou validés, pour éviter les doublons */
+  teletravail: TeleworkPlan[];
+  natureInitiale?: NatureDemande;
+  /** Jour courant dans le fuseau de l'organisation */
+  aujourdhui: string;
   onEnvoye: (message: string) => void;
   onAnnuler: () => void;
 };
@@ -19,9 +25,17 @@ function instant(jour: string, heure: string): string | undefined {
   return heure ? new Date(`${jour}T${heure}:00`).toISOString() : undefined;
 }
 
-/** Nouvelle demande : absence (congé, RTT…) ou correction d'un pointage */
-export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props) {
-  const [nature, setNature] = useState<NatureDemande>("ABSENCE");
+/** Nouvelle demande : absence (congé, RTT…), jour de télétravail ponctuel (TM-101) ou correction d'un pointage */
+export function FormulaireDemande({
+  types,
+  soldes,
+  teletravail,
+  natureInitiale = "ABSENCE",
+  aujourdhui,
+  onEnvoye,
+  onAnnuler,
+}: Props) {
+  const [nature, setNature] = useState<NatureDemande>(natureInitiale);
   const [typeId, setTypeId] = useState(types[0] ? String(types[0].id) : "");
   const [debut, setDebut] = useState("");
   const [fin, setFin] = useState("");
@@ -37,6 +51,7 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
   const jours = joursOuvres(debut, fin || debut);
   const datesInvalides = Boolean(debut && fin && fin < debut);
   const heuresInvalides = Boolean(entree && sortie && sortie <= entree);
+  const problemeTeletravail = jour ? verifierJourTeletravail(jour, aujourdhui, teletravail) : null;
 
   async function envoyer(e: FormEvent) {
     e.preventDefault();
@@ -51,6 +66,9 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
           reason: commentaire.trim() || undefined,
         });
         onEnvoye("Demande d'absence envoyée à votre manager.");
+      } else if (nature === "TELETRAVAIL") {
+        await api.telework.requestDay(jour);
+        onEnvoye("Demande de télétravail envoyée à votre manager.");
       } else {
         await api.anomalies.requestCorrection({
           workDate: jour,
@@ -70,7 +88,9 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
   const peutEnvoyer =
     nature === "ABSENCE"
       ? Boolean(typeId && debut && !datesInvalides)
-      : Boolean(jour && (entree || sortie) && !heuresInvalides && commentaire.trim());
+      : nature === "TELETRAVAIL"
+        ? Boolean(jour && !problemeTeletravail)
+        : Boolean(jour && (entree || sortie) && !heuresInvalides && commentaire.trim());
 
   return (
     <Card titre="Nouvelle demande">
@@ -80,6 +100,7 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
           {(
             [
               ["ABSENCE", "Congé ou absence", "sun"],
+              ["TELETRAVAIL", "Télétravail ponctuel", "house"],
               ["CORRECTION", "Correction de pointage", "clock"],
             ] as const
           ).map(([code, libelle, icone]) => (
@@ -119,6 +140,19 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
               erreur={datesInvalides ? "La date de fin doit être après la date de début." : undefined}
             />
           </div>
+        ) : nature === "TELETRAVAIL" ? (
+          <div className={styles.grille}>
+            <Input
+              label="Jour en télétravail"
+              type="date"
+              required
+              value={jour}
+              min={aujourdhui}
+              onChange={(e) => setJour(e.target.value)}
+              aide="Un seul jour, en plus de vos jours habituels"
+              erreur={problemeTeletravail ?? undefined}
+            />
+          </div>
         ) : (
           <div className={styles.grille}>
             <Input label="Jour à corriger" type="date" required value={jour} onChange={(e) => setJour(e.target.value)} />
@@ -146,6 +180,7 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
           </p>
         )}
 
+        {nature !== "TELETRAVAIL" && (
         <Input
           label={nature === "ABSENCE" ? "Commentaire" : "Motif"}
           required={nature === "CORRECTION"}
@@ -154,6 +189,7 @@ export function FormulaireDemande({ types, soldes, onEnvoye, onAnnuler }: Props)
           onChange={(e) => setCommentaire(e.target.value)}
           aide={nature === "CORRECTION" ? "Ex. : oubli de pointage en partant" : "Facultatif, visible par votre manager"}
         />
+        )}
 
         {erreur && (
           <p className={styles.erreur} role="alert">

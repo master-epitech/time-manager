@@ -204,6 +204,22 @@ export type PlanningDay = {
   sessions: WorkSession[];
 };
 
+/**
+ * Jour de télétravail (GET /me/telework) : un jour de la semaine sur une période.
+ * Demande ponctuelle : startDate = endDate. En attente tant que validatedAt est vide.
+ */
+export type TeleworkPlan = {
+  id: Uuid;
+  userId: Uuid;
+  /** 1 = lundi … 7 = dimanche */
+  isoWeekday: number;
+  startDate: IsoDate;
+  /** Vide : sans fin (télétravail régulier) */
+  endDate?: IsoDate | null;
+  validatedBy?: Uuid | null;
+  validatedAt?: IsoDateTime | null;
+};
+
 /* ---------- Absences et soldes ---------- */
 export type AbsenceType = { id: number; code: string; label: string; hasCounter: boolean };
 

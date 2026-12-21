@@ -130,6 +130,12 @@ tr:last-child .case {
   background: var(--surface);
   border: 1.5px dashed var(--conges);
 }
+/* Télétravail demandé, pas encore validé : pointillés, comme les congés en attente */
+.marqueTeletravailAttente {
+  color: var(--teletravail);
+  background: var(--surface);
+  border: 1.5px dashed var(--teletravail);
+}
 .ferie {
   font-size: 12px;
   color: var(--gris);
@@ -200,6 +206,12 @@ tr:last-child .case {
 .demande:focus-visible {
   outline: none;
   box-shadow: var(--anneau-focus);
+}
+.demandeTeletravail {
+  background: var(--teletravail);
+}
+.demandeTeletravail:hover {
+  filter: brightness(0.92);
 }
 .demandeConge {
   background: var(--conges);
