@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout";
 import { Badge, Card, Icon, Input, Select, type IconName } from "@/components/ui";
@@ -218,9 +219,10 @@ export function MembresEquipe() {
                     return (
                       <tr key={membre.id}>
                         <th scope="row">
-                          <strong>
+                          {/* Lien vers la fiche de l'employé (TM-79) */}
+                          <Link href={`/equipe/membres/${membre.id}?equipe=${equipeId}`} className={styles.lienFiche}>
                             {membre.firstName} {membre.lastName}
-                          </strong>
+                          </Link>
                           <span className={styles.secondaire}>
                             <span className={styles.mono}>{membre.matricule}</span> · {LIBELLE_CONTRAT[membre.contractType]}
                           </span>
