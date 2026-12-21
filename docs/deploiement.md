@@ -91,6 +91,21 @@ journaux. Un déploiement apparaît dans l'onglet Actions et dans l'environnemen
 Revenir à une version précédente : sur le serveur, `/opt/time-manager/deploy/deploy.sh production 0.1.0`
 (toutes les versions publiées restent sur ghcr.io).
 
+## Déployer la préproduction à la main
+
+`./deploy-preprod.sh`, à la racine du dépôt, évite de passer par l'onglet Actions :
+
+| Commande | Effet |
+| --- | --- |
+| `./deploy-preprod.sh` | relance la CD sur `dev`, attend la fin, puis vérifie l'API et le front |
+| `./deploy-preprod.sh --check` | vérifie seulement que la préproduction répond |
+| `./deploy-preprod.sh --tag sha-1a2b3c4` | remet une image déjà publiée, par SSH (retour arrière) |
+| `./deploy-preprod.sh --no-wait` | lance la CD sans attendre |
+
+Prérequis : `gh` connecté avec un droit d'écriture sur le dépôt, et `curl`. L'adresse vient de la
+variable `PREPROD_URL` de l'environnement GitHub `preprod` (ou de la variable d'environnement du même
+nom). `--tag` demande aussi la clé de déploiement (`PREPROD_SSH_KEY`, par défaut `~/.ssh/tm_deploy`).
+
 ## Hébergement (recherche du 07/12/2026)
 
 Besoin : la stack compose (5 conteneurs, environ 1,5 à 2 Go de RAM par environnement), un accès SSH,
