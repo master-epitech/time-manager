@@ -320,3 +320,21 @@ export const NOTIFICATIONS_LEA: NotificationList = {
   data: NOTIFS,
   unreadCount: NOTIFS.filter((n) => !n.isRead).length,
 };
+
+/* ---------- Planning (TM-125) ---------- */
+/** Jours de télétravail validés, par personne (jour ISO : 1 = lundi … 7 = dimanche) */
+export const TELETRAVAIL_VALIDE: Record<string, number[]> = {
+  [IDS.lea]: [3],
+  [IDS.ines]: [2],
+};
+
+/** Jours fériés nationaux de la période de démo */
+export const JOURS_FERIES: Record<string, string> = {
+  "2026-11-01": "Toussaint",
+  "2026-11-11": "Armistice 1918",
+  "2026-12-25": "Noël",
+  "2027-01-01": "Jour de l'an",
+  "2027-03-29": "Lundi de Pâques",
+  "2027-05-01": "Fête du travail",
+  "2027-05-08": "Victoire 1945",
+};

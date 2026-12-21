@@ -1,0 +1,280 @@
+.discret {
+  color: var(--gris);
+}
+
+.mois {
+  min-width: 150px;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Calendrier à gauche, colonne de cartes à droite ; une seule colonne sur petit écran */
+.disposition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--espace-5);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .disposition {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cadreCalendrier {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.calendrier {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.calendrier th {
+  padding: var(--espace-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--gris);
+  border-bottom: 1px solid var(--bordure);
+}
+
+/* Une case : numéro en haut, marques, sessions, total en bas */
+.case {
+  position: relative;
+  height: 112px;
+  padding: var(--espace-2);
+  vertical-align: top;
+  border-right: 1px solid var(--bordure-ligne);
+  border-bottom: 1px solid var(--bordure-ligne);
+}
+.case:last-child {
+  border-right: none;
+}
+tr:last-child .case {
+  border-bottom: none;
+}
+.enteteCase {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.numero {
+  font-family: var(--police-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.auj {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lilas);
+}
+.horsMois .numero,
+.horsMois .sessions,
+.horsMois .marques {
+  opacity: 0.55;
+}
+.nonTravaille {
+  background: var(--fond);
+}
+.caseAlerte {
+  background: var(--anomalie-teinte);
+}
+.caseAujourdhui {
+  background: var(--lilas-teinte-legere);
+  box-shadow: inset 0 0 0 2px var(--lilas);
+}
+
+.marques {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 4px;
+}
+.marque {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marque svg,
+.aRegulariser svg {
+  flex-shrink: 0;
+}
+.marqueTeletravail {
+  color: var(--surface);
+  background: var(--teletravail);
+}
+.marqueConge {
+  color: var(--surface);
+  background: var(--conges);
+}
+/* Congé en attente : pointillés, comme sur la maquette */
+.marqueAttente {
+  color: var(--conges);
+  background: var(--surface);
+  border: 1.5px dashed var(--conges);
+}
+.ferie {
+  font-size: 12px;
+  color: var(--gris);
+}
+
+.sessions {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--police-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--gris);
+}
+.sessions strong {
+  color: var(--lilas);
+}
+.caseAlerte .sessions strong {
+  color: var(--anomalie-texte);
+}
+.total {
+  position: absolute;
+  bottom: var(--espace-2);
+  left: var(--espace-2);
+  font-family: var(--police-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--lilas);
+}
+.aRegulariser {
+  position: absolute;
+  bottom: var(--espace-2);
+  left: var(--espace-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--anomalie);
+  border-radius: 999px;
+}
+
+/* Colonne de droite */
+.colonne {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-4);
+}
+.demandes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+}
+.demande {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espace-2);
+  min-height: var(--cible-min);
+  padding: var(--espace-2) var(--espace-4);
+  font-weight: 600;
+  color: var(--surface);
+  text-decoration: none;
+  border-radius: var(--rayon-m);
+}
+.demande:focus-visible {
+  outline: none;
+  box-shadow: var(--anneau-focus);
+}
+.demandeConge {
+  background: var(--conges);
+}
+.demandeConge:hover {
+  filter: brightness(0.92);
+}
+
+.resume {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  margin: 0;
+}
+.resume div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--espace-3);
+}
+.resume dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.resume dd {
+  margin: 0;
+  font-family: var(--police-mono);
+  font-weight: 700;
+}
+.alerte {
+  color: var(--anomalie-texte);
+}
+.note {
+  margin: var(--espace-3) 0 0;
+  font-size: 13px;
+  color: var(--gris);
+}
+
+.legende {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.legende li {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+}
+.texteTeletravail {
+  color: var(--teletravail);
+  font-weight: 600;
+}
+.texteConge {
+  color: var(--conges);
+  font-weight: 600;
+}
+.mono {
+  white-space: nowrap;
+  font-family: var(--police-mono);
+  font-size: 12px;
+  color: var(--gris);
+}
+.temoinBureau,
+.temoinFerie {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--bordure);
+  border-radius: 3px;
+  background: var(--surface);
+}
+.temoinFerie {
+  background: var(--fond);
+}

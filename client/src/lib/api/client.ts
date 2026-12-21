@@ -21,6 +21,7 @@ import type {
   MicrosoftCode,
   MicrosoftConfig,
   NotificationList,
+  PlanningDay,
   Profile,
   ProfileCode,
   Team,
@@ -125,6 +126,10 @@ export interface ApiClient {
     punch(type: ClockType): Promise<ClockEvent>;
     mySessions(periode: Periode): Promise<ListResponse<WorkSession>>;
   };
+  planning: {
+    /** Jours du planning de l'utilisateur connecté, bornes incluses */
+    mine(periode: Periode): Promise<ListResponse<PlanningDay>>;
+  };
   absences: {
     mine(): Promise<ListResponse<Absence>>;
     myBalances(period: string): Promise<ListResponse<LeaveBalance>>;
@@ -223,6 +228,9 @@ export const httpClient: ApiClient = {
   clock: {
     punch: (type) => request("POST", "/me/clock-events", { body: { type } }),
     mySessions: (periode) => request("GET", "/me/clock-sessions", { query: periodeQuery(periode) }),
+  },
+  planning: {
+    mine: (periode) => request("GET", "/me/planning", { query: periodeQuery(periode) }),
   },
   absences: {
     mine: () => request("GET", "/me/absences"),
