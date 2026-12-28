@@ -34,6 +34,7 @@ class UserOut(CamelModel):
     profile_codes: list[str] = []
     auth_provider: str
     invitation_status: str
+    is_anonymized: bool = False
 
 
 class ProfileOut(CamelModel):

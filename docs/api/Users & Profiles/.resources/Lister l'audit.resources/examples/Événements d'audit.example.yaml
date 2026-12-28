@@ -1,0 +1,48 @@
+$kind: http-example
+request:
+  url: "{{base_url}}/audit-logs?action=USER_ANONYMIZED"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "data": [
+          {
+            "id": "b1000000-0000-0000-0000-000000000001",
+            "action": "USER_ANONYMIZED",
+            "actor": {
+              "id": "55555555-5555-5555-5555-555555555501",
+              "firstName": "Super",
+              "lastName": "Admin",
+              "email": "superadmin@trinity-market.example",
+              "matricule": "TM-2026-00000",
+              "status": "ACTIF",
+              "isActive": true
+            },
+            "targetUserId": "55555555-5555-5555-5555-555555555506",
+            "occurredAt": "2026-12-28T10:00:00Z",
+            "metadata": {}
+          }
+        ],
+        "meta": {
+          "page": 1,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1
+        }
+      }
+order: 1000

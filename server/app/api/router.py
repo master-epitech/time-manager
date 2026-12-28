@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.routes import (
     absences,
     anomalies,
+    audit,
     auth,
     clocking,
     config,
@@ -22,6 +23,7 @@ api_router = APIRouter()
 api_router.include_router(health.router, tags=["Health"])
 api_router.include_router(auth.router, tags=["Auth"])
 api_router.include_router(users.router, tags=["Users"])
+api_router.include_router(audit.router, tags=["Audit"])
 api_router.include_router(profiles.router, tags=["Profiles"])
 api_router.include_router(organisation.router, tags=["Organisation"])
 api_router.include_router(departments.router, tags=["Departments"])

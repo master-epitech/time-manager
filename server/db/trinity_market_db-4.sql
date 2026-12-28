@@ -117,9 +117,11 @@ CREATE TABLE IF NOT EXISTS "user" (
                           CHECK (status IN ('ACTIF','SUSPENDU','SORTI')),
     last_login_at         TIMESTAMPTZ,
     is_active             BOOLEAN      NOT NULL DEFAULT TRUE,
+    anonymized_at         TIMESTAMPTZ,
     created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ,
-    CHECK (auth_provider = 'MICROSOFT' OR password_hash IS NOT NULL)
+    CONSTRAINT user_auth_credentials_check
+        CHECK (auth_provider = 'MICROSOFT' OR password_hash IS NOT NULL OR anonymized_at IS NOT NULL)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_user_email_ci ON "user" (lower(email));
@@ -388,6 +390,15 @@ CREATE TABLE IF NOT EXISTS app_config (
     updated_at   TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS audit_log (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_user_id   UUID REFERENCES "user"(id),
+    action          VARCHAR(100) NOT NULL,
+    target_user_id  UUID,
+    occurred_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    metadata        JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
 -- ============================================================
 -- 9.b SOFT DELETE (restauré — même périmètre que la v3)
 -- Les tables immuables / de jointure n'ont pas ces colonnes :
@@ -433,6 +444,9 @@ CREATE INDEX IF NOT EXISTS idx_anomaly_user_date            ON anomaly(user_id, 
 CREATE INDEX IF NOT EXISTS idx_anomaly_status               ON anomaly(status);
 CREATE INDEX IF NOT EXISTS idx_correction_status            ON correction_request(status);
 CREATE INDEX IF NOT EXISTS idx_notification_user_read       ON notification(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_audit_log_occurred_at        ON audit_log(occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_actor              ON audit_log(actor_user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_target             ON audit_log(target_user_id);
 
 -- ============================================================
 -- 11. FONCTIONS SIMPLES
@@ -544,6 +558,9 @@ RETURNS trigger AS $$
 DECLARE
     v_domain TEXT;
 BEGIN
+    IF NEW.anonymized_at IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
     SELECT email_domain INTO v_domain FROM organisation LIMIT 1;
     IF v_domain IS NOT NULL
        AND lower(split_part(NEW.email, '@', 2)) <> lower(v_domain) THEN
