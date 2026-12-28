@@ -238,12 +238,17 @@ CREATE TABLE IF NOT EXISTS telework_plan (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id       UUID NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
     iso_weekday   INT2 NOT NULL CHECK (iso_weekday BETWEEN 1 AND 7),
-    start_date    DATE NOT NULL,
-    end_date      DATE,
-    validated_by  UUID REFERENCES "user"(id),
-    validated_at  TIMESTAMPTZ,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ,
+    start_date       DATE NOT NULL,
+    end_date         DATE,
+    status           VARCHAR(20) NOT NULL DEFAULT 'EN_ATTENTE'
+                     CHECK (status IN ('EN_ATTENTE','APPROUVEE','REFUSEE')),
+    validated_by     UUID REFERENCES "user"(id),
+    validated_at     TIMESTAMPTZ,
+    decided_by       UUID REFERENCES "user"(id),
+    decided_at       TIMESTAMPTZ,
+    decision_reason  TEXT,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ,
     CHECK (end_date IS NULL OR end_date >= start_date)
 );
 
@@ -682,6 +687,8 @@ INSERT INTO feature (code, label, module, scope) VALUES
     ('HOLIDAY_MANAGE',          'Gérer les jours fériés',                    'SCHEDULE',  'NONE'),
     ('TELEWORK_READ_OWN',       'Voir son télétravail',                      'SCHEDULE',  'SELF'),
     ('TELEWORK_VALIDATE_TEAM',  'Valider le télétravail de l’équipe',        'SCHEDULE',  'TEAM'),
+    ('TELEWORK_VALIDATE_DEPT',  'Valider le télétravail du département',     'SCHEDULE',  'DEPARTMENT'),
+    ('TELEWORK_VALIDATE_ALL',   'Valider tout le télétravail',               'SCHEDULE',  'ALL'),
     ('ABSENCE_REQUEST',         'Demander une absence',                      'ABSENCE',   'SELF'),
     ('ABSENCE_READ_OWN',        'Voir ses absences',                         'ABSENCE',   'SELF'),
     ('ABSENCE_READ_TEAM',       'Voir les absences de l’équipe',             'ABSENCE',   'TEAM'),
@@ -722,12 +729,14 @@ WITH e AS (
 ), d AS (
     SELECT m.a || ARRAY[
         'POINTAGE_READ_DEPT','POINTAGE_EXPORT_DEPT','KPI_READ_DEPT',
+        'TELEWORK_VALIDATE_DEPT',
         'ABSENCE_READ_DEPT','ABSENCE_APPROVE_DEPT','ANOMALY_MANAGE_DEPT'
     ] AS a FROM m
 ), h AS (
     SELECT e.a || ARRAY[
         'POINTAGE_READ_ALL','POINTAGE_VALIDATE_ALL','POINTAGE_CORRECT_ALL','POINTAGE_EXPORT_ALL',
         'KPI_READ_ALL','SCHEDULE_MANAGE','HOLIDAY_MANAGE',
+        'TELEWORK_VALIDATE_ALL',
         'ABSENCE_READ_ALL','ABSENCE_APPROVE_ALL','LEAVE_BALANCE_MANAGE',
         'ANOMALY_MANAGE_ALL',
         'ADMIN_MANAGE_USERS','ADMIN_ASSIGN_PROFILE','ADMIN_MANAGE_STRUCTURE',
@@ -736,6 +745,7 @@ WITH e AS (
 ), c AS (
     SELECT e.a || ARRAY[
         'POINTAGE_READ_ALL','POINTAGE_EXPORT_ALL','KPI_READ_ALL',
+        'TELEWORK_VALIDATE_ALL',
         'ABSENCE_READ_ALL','ABSENCE_APPROVE_ALL','ANOMALY_MANAGE_ALL',
         'ADMIN_ASSIGN_PROFILE','ADMIN_MANAGE_CONFIG'
     ] AS a FROM e
@@ -880,8 +890,8 @@ INSERT INTO public_holiday_exclusion (public_holiday_id, reason)
 SELECT id, 'Pont travaillé' FROM public_holiday WHERE scope = 'NATIONAL' AND day = '2026-05-25'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO telework_plan (id, user_id, iso_weekday, start_date, validated_by, validated_at) VALUES
-    ('ab000000-0000-0000-0000-000000000001', '55555555-5555-5555-5555-555555555507', 3, '2026-01-01', '55555555-5555-5555-5555-555555555504', '2026-01-02 09:00:00+00')
+INSERT INTO telework_plan (id, user_id, iso_weekday, start_date, validated_by, validated_at, status, decided_by, decided_at) VALUES
+    ('ab000000-0000-0000-0000-000000000001', '55555555-5555-5555-5555-555555555507', 3, '2026-01-01', '55555555-5555-5555-5555-555555555504', '2026-01-02 09:00:00+00', 'APPROUVEE', '55555555-5555-5555-5555-555555555504', '2026-01-02 09:00:00+00')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
