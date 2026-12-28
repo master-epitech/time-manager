@@ -1,0 +1,9 @@
+$kind: http-request
+description: "Liste paginée des demandes de télétravail du périmètre (TEAM, DEPARTMENT ou ALL)."
+url: "{{base_url}}/telework"
+method: GET
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/Lister les télétravails.resources/examples
+order: 6100

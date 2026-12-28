@@ -59,6 +59,8 @@ SCOPE_CODES: dict[str, dict[str, str]] = {
     },
     "TELEWORK_VALIDATE": {
         "TEAM": "TELEWORK_VALIDATE_TEAM",
+        "DEPARTMENT": "TELEWORK_VALIDATE_DEPT",
+        "ALL": "TELEWORK_VALIDATE_ALL",
     },
     "KPI_READ": {
         "SELF": "KPI_READ_SELF",
