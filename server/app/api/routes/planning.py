@@ -282,9 +282,15 @@ def assign_schedule(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("SCHEDULE_MANAGE")),
 ):
-    user = fetch_one(db, 'SELECT id FROM "user" WHERE id = :id AND is_deleted = FALSE', {"id": str(user_id)})
+    user = fetch_one(
+        db,
+        'SELECT id, anonymized_at FROM "user" WHERE id = :id AND is_deleted = FALSE',
+        {"id": str(user_id)},
+    )
     if user is None:
         raise NotFound("Compte introuvable")
+    if user["anonymized_at"] is not None:
+        raise InvalidState("Ce compte anonymisé ne peut plus se voir affecter un régime")
     get_schedule_or_404(db, str(payload.work_schedule_id))
     execute(
         db,

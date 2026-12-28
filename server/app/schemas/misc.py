@@ -3,7 +3,8 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.common import CamelModel
+from app.schemas.common import CamelModel, PageMeta, UtcDateTime
+from app.schemas.users import UserBrief
 
 
 class DashboardOut(CamelModel):
@@ -49,3 +50,17 @@ class ConfigListOut(CamelModel):
 class HealthOut(CamelModel):
     status: str
     version: str
+
+
+class AuditLogOut(CamelModel):
+    id: UUID
+    action: str
+    actor: UserBrief
+    target_user_id: UUID | None = None
+    occurred_at: UtcDateTime
+    metadata: dict = Field(default_factory=dict)
+
+
+class AuditLogPageOut(CamelModel):
+    data: list[AuditLogOut]
+    meta: PageMeta

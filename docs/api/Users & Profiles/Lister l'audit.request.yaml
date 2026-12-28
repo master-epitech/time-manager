@@ -1,0 +1,9 @@
+$kind: http-request
+description: "Liste paginée des entrées d'audit (RH / administrateur)."
+url: "{{base_url}}/audit-logs"
+method: GET
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/Lister l'audit.resources/examples
+order: 9100
