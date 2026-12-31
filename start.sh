@@ -43,6 +43,17 @@ fi
 if [ ! -f .env ]; then
   cp .env.example .env
   echo "Fichier .env créé à partir de .env.example."
+else
+  # Un .env créé avant l'ajout d'une variable obligatoire (REDIS_PASSWORD…) : on la complète
+  # avec la valeur de développement, sans toucher aux lignes existantes
+  while IFS= read -r ligne; do
+    cle=${ligne%%=*}
+    if ! grep -q "^$cle=" .env; then
+      [ -n "$(tail -c1 .env)" ] && echo >> .env
+      echo "$ligne" >> .env
+      echo "Variable $cle ajoutée à .env (valeur de .env.example)."
+    fi
+  done < <(grep -E '^[A-Z_]+=' .env.example)
 fi
 
 compose=(docker compose -f docker-compose.yml)
@@ -55,7 +66,7 @@ echec() {
   {
     echo
     echo "Échec du démarrage. Pistes :"
-    echo "  - port déjà utilisé (8080, et en dev 5432 et 6379) : changer PROXY_PORT dans .env ou arrêter l'autre programme"
+    echo "  - port déjà utilisé (8080, et en dev 5432 et 6379) : changer PROXY_PORT, DB_PORT ou REDIS_PORT dans .env, ou arrêter l'autre programme"
     if [ "$mode" = images ]; then
       echo "  - images introuvables : elles sont publiées par la CD après un merge sur main ; si elles sont privées, docker login ghcr.io"
     fi
@@ -119,8 +130,10 @@ if $seed; then
   echo "  Comptes       ceux de server/README.md, mot de passe MotDePasse!2026"
 fi
 if [ "$mode" = dev ]; then
-  echo "  PostgreSQL    localhost:5432"
-  echo "  Redis         localhost:6379"
+  db=$("${compose[@]}" port db 5432 2>/dev/null || true)
+  redis=$("${compose[@]}" port redis 6379 2>/dev/null || true)
+  echo "  PostgreSQL    localhost:${db##*:}"
+  echo "  Redis         localhost:${redis##*:} (mot de passe : REDIS_PASSWORD de .env)"
   echo "La première page peut mettre quelques secondes à s'afficher (compilation de Next.js)."
 fi
 echo

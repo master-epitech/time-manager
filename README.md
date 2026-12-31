@@ -20,7 +20,7 @@ The start and stop scripts wrap docker compose: they create `.env` from `.env.ex
 if it is missing, build, wait until the database and Redis are ready, and print the URLs.
 
 ```
-./start.sh                 # development: hot reload, Postgres on 5432 and Redis on 6379
+./start.sh                 # development: hot reload, Postgres on 5432 and Redis on 6379 (DB_PORT, REDIS_PORT)
 ./start.sh prod            # production build
 ./start.sh images          # production from the images published on ghcr.io
 ./start.sh --logs          # follow the logs after starting (Ctrl+C leaves the app running)
