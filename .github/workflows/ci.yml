@@ -220,7 +220,7 @@ jobs:
         working-directory: server
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt -o requirements-audit.txt
-          uvx pip-audit==2.10.1 -r requirements-audit.txt --no-deps --disable-pip --progress-spinner off
+          uvx --from pip-audit==2.10.1 pip-audit -r requirements-audit.txt --no-deps --disable-pip --progress-spinner off
 
   version:
     name: Version · format X.Y.Z et hausse vers main
