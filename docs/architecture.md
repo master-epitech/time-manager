@@ -280,6 +280,8 @@ flowchart LR
     CI -- "front : lint, types,<br/>tests, build" --> OK
     CI -- "docker : compose,<br/>image du front" --> OK
     CI -- "back : Ruff, pytest" --> OK
+    CI -- "secrets : gitleaks" --> OK
+    CI -- "dépendances : npm audit,<br/>pip-audit" --> OK
     OK["✓ checks verts<br/>+ relecture"] -- "squash merge" --> DEV["dev"]
     DEV -- "merge à chaque jalon" --> MAIN["main"]
     MAIN -- "miroir automatique" --> EPI["dépôt Epitech<br/>(noté)"]

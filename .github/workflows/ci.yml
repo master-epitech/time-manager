@@ -6,6 +6,8 @@
 # - Docker : validité du docker-compose et build de l'image de production du front
 # - Back   : lint (Ruff) et tests (pytest), dès que le code FastAPI existe dans server/
 # - Version : VERSION au format X.Y.Z ; sur une PR vers main, version supérieure à celle de main (TM-108)
+# - Secrets : aucun secret dans l'historique (gitleaks, faux positifs connus dans .gitleaks.toml)
+# - Dépendances : vulnérabilités connues (npm audit, pip-audit) ; bloquant pour ce qui part en production (TM-31)
 
 name: CI
 
@@ -154,6 +156,71 @@ jobs:
         if: steps.presence.outputs.actif == 'true'
         # Code 5 = aucun test trouvé : accepté tant que les premiers tests ne sont pas écrits
         run: uv run --with pytest pytest || [ $? -eq 5 ]
+
+  secrets:
+    name: Secrets · scan de l'historique (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan gitleaks
+        run: |
+          statut=0
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml \
+            --log-opts="--full-history HEAD" --redact --no-banner --verbose > gitleaks.log 2>&1 || statut=$?
+          cat gitleaks.log
+          n=$(grep -o '[0-9]\+ commits scanned' gitleaks.log | grep -o '^[0-9]\+' || true)
+          if [ "${n:-0}" -eq 0 ]; then
+            echo "::error::gitleaks n'a scanné aucun commit : le dépôt n'a pas pu être lu"
+            exit 1
+          fi
+          exit $statut
+
+  dependances:
+    name: Dépendances · vulnérabilités connues (npm audit, pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm 11
+        run: npm install -g npm@11.6.1
+
+      # Bloquant : une vulnérabilité haute ou critique dans les dépendances de production du front
+      # (npm audit lit package-lock.json, pas besoin de npm ci)
+      - name: Front · dépendances de production (bloquant à partir de « high »)
+        working-directory: client
+        run: npm audit --omit=dev --audit-level=high
+
+      # Outils de développement (ESLint, TypeScript…) : jamais livrés, signalés sans bloquer
+      - name: Front · outils de développement (avertissement)
+        working-directory: client
+        run: |
+          if ! npm audit --audit-level=high > audit-dev.log; then
+            cat audit-dev.log
+            echo "::warning::npm audit : vulnérabilités hautes ou critiques dans les outils de développement du front (non bloquant)"
+          fi
+
+      - uses: astral-sh/setup-uv@v5
+        if: hashFiles('server/uv.lock') != ''
+        with:
+          version: "0.5.11"
+
+      # Bloquant : toute vulnérabilité connue dans les dépendances de production de l'API,
+      # versions exactes de uv.lock
+      - name: Back · dépendances de production (bloquant)
+        if: hashFiles('server/uv.lock') != ''
+        working-directory: server
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt -o requirements-audit.txt
+          uvx pip-audit==2.10.1 -r requirements-audit.txt --no-deps --disable-pip --progress-spinner off
 
   version:
     name: Version · format X.Y.Z et hausse vers main
