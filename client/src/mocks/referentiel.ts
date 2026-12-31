@@ -186,6 +186,7 @@ export const FEATURES_MANAGER: Feature[] = [
   f("KPI_READ_TEAM", "Voir les indicateurs de l'équipe", "TEAM", "KPI"),
   f("ABSENCE_APPROVE_TEAM", "Valider les absences de l'équipe", "TEAM", "ABSENCE"),
   f("ANOMALY_MANAGE_TEAM", "Traiter les anomalies de l'équipe", "TEAM", "ANOMALY"),
+  f("TELEWORK_VALIDATE_TEAM", "Valider le télétravail de l'équipe", "TEAM", "SCHEDULE"),
   f("TEAM_MANAGE", "Gérer l'équipe", "TEAM", "TEAM"),
 ];
 

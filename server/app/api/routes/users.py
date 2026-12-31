@@ -1,4 +1,5 @@
 import random
+import secrets
 import string
 from datetime import date
 from uuid import UUID
@@ -71,6 +72,7 @@ class ProfileAssignIn(CamelModel):
 def _clean_user(row: dict) -> dict:
     row = dict(row)
     row["profile_codes"] = list(row.get("profile_codes") or [])
+    row["is_anonymized"] = bool(row.get("is_anonymized") or row.get("anonymized_at"))
     return row
 
 
@@ -88,6 +90,26 @@ def get_user_or_404(db: Session, user_id: str) -> dict:
 def _random_password() -> str:
     alphabet = string.ascii_letters + string.digits + "!@#$%"
     return "".join(random.choice(alphabet) for _ in range(16))
+
+
+def _assert_not_anonymized(user: dict) -> None:
+    if user.get("is_anonymized") or user.get("anonymized_at") is not None:
+        raise InvalidState("Ce compte anonymisé ne peut plus être modifié")
+
+
+def _anonymized_identifiers(db: Session, user_id: str) -> tuple[str, str]:
+    for _ in range(10):
+        suffix = secrets.token_hex(4)
+        email = f"anonyme-{suffix}@invalid"
+        matricule = f"ANON-{suffix.upper()}"
+        taken = scalar(
+            db,
+            'SELECT count(*) FROM "user" WHERE id <> :id AND (lower(email) = lower(:email) OR matricule = :matricule)',
+            {"id": user_id, "email": email, "matricule": matricule},
+        )
+        if not taken:
+            return email, matricule
+    raise Conflict("Impossible de générer une identité anonyme unique")
 
 
 @router.get("", response_model=UserListOut)
@@ -265,7 +287,8 @@ def update_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS")),
 ):
-    get_user_or_404(db, str(user_id))
+    user = get_user_or_404(db, str(user_id))
+    _assert_not_anonymized(user)
     fields = payload.model_dump(exclude_unset=True)
     if "status" in fields and fields["status"] not in ("ACTIF", "SUSPENDU", "SORTI"):
         raise ValidationApiError("Statut invalide", details=[{"field": "status", "message": "invalide"}])
@@ -297,9 +320,15 @@ def activate_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS")),
 ):
-    row = fetch_one(db, 'SELECT id FROM "user" WHERE id = :id AND is_deleted = FALSE', {"id": str(user_id)})
+    row = fetch_one(
+        db,
+        'SELECT id, anonymized_at FROM "user" WHERE id = :id AND is_deleted = FALSE',
+        {"id": str(user_id)},
+    )
     if row is None:
         raise NotFound("Compte introuvable")
+    if row["anonymized_at"] is not None:
+        raise InvalidState("Ce compte anonymisé ne peut plus être réactivé")
     execute(
         db,
         'UPDATE "user" SET is_active = TRUE, status = \'ACTIF\', updated_at = now() WHERE id = :id',
@@ -315,9 +344,15 @@ def deactivate_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS")),
 ):
-    row = fetch_one(db, 'SELECT id FROM "user" WHERE id = :id AND is_deleted = FALSE', {"id": str(user_id)})
+    row = fetch_one(
+        db,
+        'SELECT id, anonymized_at FROM "user" WHERE id = :id AND is_deleted = FALSE',
+        {"id": str(user_id)},
+    )
     if row is None:
         raise NotFound("Compte introuvable")
+    if row["anonymized_at"] is not None:
+        raise InvalidState("Ce compte est déjà anonymisé")
     execute(
         db,
         'UPDATE "user" SET is_active = FALSE, status = \'SUSPENDU\', updated_at = now() WHERE id = :id',
@@ -330,6 +365,146 @@ def deactivate_user(
     return Response(status_code=204)
 
 
+@router.post("/{user_id}/anonymize", response_model=UserOut)
+def anonymize_user(
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS")),
+):
+    user = fetch_one(
+        db,
+        """SELECT id, first_name, last_name, email, matricule, is_active, status, anonymized_at
+           FROM "user" WHERE id = :id AND is_deleted = FALSE FOR UPDATE""",
+        {"id": str(user_id)},
+    )
+    if user is None:
+        raise NotFound("Compte introuvable")
+    if user["anonymized_at"] is not None:
+        raise InvalidState("Ce compte est déjà anonymisé")
+    if user["is_active"] or user["status"] == "ACTIF":
+        raise InvalidState("Le compte doit être désactivé avant anonymisation")
+
+    email, matricule = _anonymized_identifiers(db, str(user_id))
+    old_identity = [
+        value
+        for value in (
+            user["first_name"],
+            user["last_name"],
+            user["email"],
+            user["matricule"],
+            f"{user['first_name']} {user['last_name']}",
+            f"{user['last_name']} {user['first_name']}",
+        )
+        if value
+    ]
+
+    # Notifications : celles du compte et celles qui mentionnent encore son identité.
+    execute(db, "DELETE FROM notification WHERE user_id = :user_id", {"user_id": str(user_id)})
+    for needle in old_identity:
+        execute(
+            db,
+            """DELETE FROM notification
+               WHERE position(lower(:needle) IN lower(
+                   COALESCE(title, '') || ' ' || COALESCE(message, '') || ' ' || COALESCE(data::text, '')
+               )) > 0""",
+            {"needle": needle},
+        )
+
+    # Textes libres rattachés au compte.
+    execute(
+        db,
+        "UPDATE absence SET reason = NULL, decision_reason = NULL, updated_at = now() WHERE user_id = :user_id",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        "UPDATE clock_event SET validation_note = NULL WHERE user_id = :user_id",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        "UPDATE anomaly SET employee_comment = NULL, detail = NULL WHERE user_id = :user_id",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE correction_request SET reason = NULL, decision_note = NULL, updated_at = now()
+           WHERE user_id = :user_id""",
+        {"user_id": str(user_id)},
+    )
+
+    # Demandes encore en attente : retirées des files de validation.
+    execute(
+        db,
+        """UPDATE telework_plan SET is_deleted = TRUE, deleted_at = now(), updated_at = now()
+           WHERE user_id = :user_id AND status = 'EN_ATTENTE' AND is_deleted = FALSE""",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE absence SET is_deleted = TRUE, deleted_at = now(), updated_at = now()
+           WHERE user_id = :user_id AND status = 'EN_ATTENTE' AND is_deleted = FALSE""",
+        {"user_id": str(user_id)},
+    )
+
+    # Profils, affectations et mandats fermés.
+    execute(
+        db,
+        """UPDATE user_profile SET end_date = CURRENT_DATE, is_active = FALSE, reason = NULL,
+               updated_at = now()
+           WHERE user_id = :user_id AND end_date IS NULL""",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE user_assignment SET end_date = CURRENT_DATE, updated_at = now()
+           WHERE user_id = :user_id AND end_date IS NULL""",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE team_manager SET end_date = CURRENT_DATE, reason = NULL, updated_at = now()
+           WHERE user_id = :user_id AND end_date IS NULL""",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE department_manager SET end_date = CURRENT_DATE, reason = NULL, updated_at = now()
+           WHERE user_id = :user_id AND end_date IS NULL""",
+        {"user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """UPDATE work_schedule_assignment SET end_date = CURRENT_DATE, updated_at = now()
+           WHERE user_id = :user_id AND end_date IS NULL""",
+        {"user_id": str(user_id)},
+    )
+
+    execute(
+        db,
+        """UPDATE "user"
+           SET first_name = 'Ancien', last_name = 'salarié', email = :email, matricule = :matricule,
+               phone = NULL, contract_type = NULL, hire_date = NULL, departure_date = NULL,
+               password_hash = NULL, must_change_password = FALSE,
+               microsoft_oid = NULL, invitation_status = 'NONE', invited_at = NULL,
+               last_login_at = NULL, anonymized_at = now(), updated_at = now()
+           WHERE id = :user_id""",
+        {"email": email, "matricule": matricule, "user_id": str(user_id)},
+    )
+    execute(
+        db,
+        """INSERT INTO audit_log (actor_user_id, action, target_user_id, metadata)
+           VALUES (:actor_user_id, 'USER_ANONYMIZED', :target_user_id, '{}'::jsonb)""",
+        {"actor_user_id": principal.user_id, "target_user_id": str(user_id)},
+    )
+    commit(db)
+
+    from app.core import redis_client
+
+    redis_client.revoke_user_sessions(str(user_id))
+    return get_user_or_404(db, str(user_id))
+
+
 @router.post("/{user_id}/assignment", response_model=UserOut, status_code=201)
 def assign_user(
     user_id: UUID,
@@ -337,7 +512,8 @@ def assign_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS", "ADMIN_ASSIGN_PROFILE")),
 ):
-    get_user_or_404(db, str(user_id))
+    user = get_user_or_404(db, str(user_id))
+    _assert_not_anonymized(user)
     if payload.team_id:
         team = fetch_one(
             db,
@@ -393,7 +569,8 @@ def assign_profile(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_ASSIGN_PROFILE")),
 ):
-    get_user_or_404(db, str(user_id))
+    user = get_user_or_404(db, str(user_id))
+    _assert_not_anonymized(user)
     profile = fetch_one(
         db, "SELECT id FROM profile WHERE code = :code AND is_deleted = FALSE", {"code": payload.profile_code}
     )
@@ -437,6 +614,8 @@ def remove_profile(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("ADMIN_ASSIGN_PROFILE")),
 ):
+    user = get_user_or_404(db, str(user_id))
+    _assert_not_anonymized(user)
     row = fetch_one(
         db,
         "SELECT id FROM user_profile WHERE id = :id AND user_id = :user_id AND is_deleted = FALSE",
@@ -468,6 +647,7 @@ def send_microsoft_invitation(
     principal: Principal = Depends(require_codes("ADMIN_MANAGE_USERS")),
 ):
     user = get_user_or_404(db, str(user_id))
+    _assert_not_anonymized(user)
     if user["invitation_status"] == "ACCEPTED":
         raise Conflict("Ce compte a déjà accepté son invitation")
     execute(

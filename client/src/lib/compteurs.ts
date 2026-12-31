@@ -16,6 +16,7 @@ export type SourceCompteurs = {
   absences(f: FiltresPerimetre): Promise<ListResponse<unknown>>;
   corrections(f: FiltresPerimetre): Promise<ListResponse<unknown>>;
   anomalies(f: FiltresPerimetre): Promise<ListResponse<unknown>>;
+  teletravail(f: FiltresPerimetre): Promise<ListResponse<unknown>>;
 };
 
 /** Statuts comptés : ce qui attend une action du manager */
@@ -35,6 +36,7 @@ export async function compterNav(features: Feature[], source: SourceCompteurs): 
   const porteeAbsences = porteeDe(features, "ABSENCE_APPROVE");
   const porteeCorrections = porteeDe(features, "POINTAGE_CORRECT");
   const porteeAnomalies = porteeDe(features, "ANOMALY_MANAGE");
+  const porteeTeletravail = porteeDe(features, "TELEWORK_VALIDATE");
 
   const compter = (lire: Promise<ListResponse<unknown>>) => lire.then(totalDe, () => 0);
   const filtre = (scope: NonNullable<FiltresPerimetre["scope"]>, status: string): FiltresPerimetre => ({
@@ -44,15 +46,16 @@ export async function compterNav(features: Feature[], source: SourceCompteurs): 
     pageSize: 1,
   });
 
-  const [absences, corrections, ...anomalies] = await Promise.all([
+  const [absences, corrections, teletravail, ...anomalies] = await Promise.all([
     porteeAbsences ? compter(source.absences(filtre(porteeAbsences, EN_ATTENTE))) : 0,
     porteeCorrections ? compter(source.corrections(filtre(porteeCorrections, EN_ATTENTE))) : 0,
+    porteeTeletravail ? compter(source.teletravail(filtre(porteeTeletravail, EN_ATTENTE))) : 0,
     ...ANOMALIES_OUVERTES.map((statut) =>
       porteeAnomalies ? compter(source.anomalies(filtre(porteeAnomalies, statut))) : 0,
     ),
   ]);
 
-  return { aValider: absences + corrections, anomalies: anomalies.reduce((a, b) => a + b, 0) };
+  return { aValider: absences + corrections + teletravail, anomalies: anomalies.reduce((a, b) => a + b, 0) };
 }
 
 /** Événement émis après une décision ou un classement : le menu relit ses compteurs */

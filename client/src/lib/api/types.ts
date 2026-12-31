@@ -216,6 +216,8 @@ export type TeamPlanningRow = { user: UserSummary; days: PlanningDay[] };
 export type TeleworkPlan = {
   id: Uuid;
   userId: Uuid;
+  /** Demandeur (listes du manager) */
+  user?: UserSummary;
   /** 1 = lundi … 7 = dimanche */
   isoWeekday: number;
   startDate: IsoDate;
@@ -223,6 +225,12 @@ export type TeleworkPlan = {
   endDate?: IsoDate | null;
   validatedBy?: Uuid | null;
   validatedAt?: IsoDateTime | null;
+  /** Statut de la demande (TM-127) ; absent sur un ancien back : déduit de validatedAt */
+  status?: RequestStatus;
+  decidedBy?: Uuid | null;
+  decidedAt?: IsoDateTime | null;
+  /** Motif du refus */
+  decisionReason?: string | null;
 };
 
 /* ---------- Absences et soldes ---------- */

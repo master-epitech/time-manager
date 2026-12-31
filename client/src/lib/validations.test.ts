@@ -39,6 +39,18 @@ describe("À valider", () => {
     expect(porteeDe([f("ABSENCE_REQUEST", "SELF")], "ABSENCE_APPROVE")).toBeNull();
   });
 
+  it("ajoute les jours de télétravail en attente, validables en lot (TM-101)", () => {
+    const teletravail = [
+      { id: "t1", userId: "u1", user: lea, isoWeekday: 2, startDate: "2026-12-22", endDate: "2026-12-22", status: "EN_ATTENTE" as const },
+      { id: "t2", userId: "u1", user: lea, isoWeekday: 3, startDate: "2026-09-02", endDate: null, status: "APPROUVEE" as const },
+    ];
+    const demandes = versDemandesAValider([], [], undefined, teletravail);
+    expect(demandes).toHaveLength(1);
+    expect(demandes[0]).toMatchObject({ nature: "TELETRAVAIL", demandeur: "Léa Dubois", detail: "22/12 · ponctuel", groupable: true });
+    expect(filtrerAValider(demandes, "TELETRAVAIL")).toHaveLength(1);
+    expect(filtrerAValider(demandes, "ABSENCE")).toHaveLength(0);
+  });
+
   it("ne garde que les demandes en attente, les plus anciennes d'abord", () => {
     const liste = versDemandesAValider(
       [absence({}), absence({ id: "a2", status: "APPROUVEE" })],

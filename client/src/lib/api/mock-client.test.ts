@@ -126,6 +126,31 @@ describe("gestion des comptes factice", () => {
   });
 });
 
+describe("télétravail ponctuel factice (TM-101, TM-127)", () => {
+  const connecter = (email: string) => api.auth.login({ email, password: "demo" });
+
+  it("le manager voit, refuse puis l'employé voit le motif", async () => {
+    const demande = await api.telework.requestDay("2027-01-12");
+    await connecter("karim.benali@trinity-market.example");
+    const enAttente = await api.perimetre.teletravail({ scope: "TEAM", status: "EN_ATTENTE" });
+    expect(enAttente.data.map((t) => t.id)).toContain(demande.id);
+    await expect(api.validations.refuserTeletravail(demande.id, " ")).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    const refuse = await api.validations.refuserTeletravail(demande.id, "Réunion d'équipe");
+    expect(refuse).toMatchObject({ status: "REFUSEE", decisionReason: "Réunion d'équipe", validatedAt: null });
+    await expect(api.validations.approuverTeletravail(demande.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
+
+  it("une validation n'ajoute que le jour demandé au planning", async () => {
+    const demande = await api.telework.requestDay("2027-01-12");
+    await connecter("karim.benali@trinity-market.example");
+    await api.validations.approuverTeletravail(demande.id);
+    await connecter(LEA);
+    const jours = (await api.planning.mine({ from: "2027-01-11", to: "2027-01-24" })).data;
+    const mardis = jours.filter((j) => j.date === "2027-01-12" || j.date === "2027-01-19");
+    expect(mardis.map((j) => j.workMode)).toEqual(["REMOTE", "BUREAU"]);
+  });
+});
+
 describe("gestion des équipes factice", () => {
   const N1 = "44444444-4444-4444-4444-444444444443";
   const N2 = "44444444-4444-4444-4444-444444444444";

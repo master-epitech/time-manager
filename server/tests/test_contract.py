@@ -28,5 +28,5 @@ def test_contract_operations_are_all_exposed(client):
     assert not missing, f"Routes du contrat absentes de l'API : {missing}"
 
 
-def test_contract_has_103_operations(client):
-    assert len(_contract_operations()) == 103
+def test_contract_has_107_operations(client):
+    assert len(_contract_operations()) == 107

@@ -97,7 +97,7 @@ export function versDemandes(
       detail: detailTeletravail(t),
       jour: t.startDate,
       statut: statutTeletravail(t),
-      commentaire: null,
+      commentaire: t.decisionReason ?? null,
       annulable: false,
     })),
   ];
