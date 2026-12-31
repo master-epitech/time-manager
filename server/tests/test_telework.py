@@ -155,6 +155,16 @@ def test_single_day_request_is_accepted_and_shown_only_that_day(
     days = planning.json()["data"]
     assert [day["workMode"] for day in days] == ["REMOTE", "BUREAU"]
 
+    # Sur deux semaines, le jour ponctuel ne s'applique pas au lundi suivant
+    two_weeks = client.get(
+        "/v1/me/planning",
+        params={"date_from": "2027-01-04", "date_to": "2027-01-17"},
+        headers=as_employee,
+    )
+    remote_days = [day["date"] for day in two_weeks.json()["data"] if day["workMode"] == "REMOTE"]
+    assert "2027-01-04" in remote_days
+    assert "2027-01-11" not in remote_days
+
     invalid = client.post(
         "/v1/me/telework",
         headers=as_employee,

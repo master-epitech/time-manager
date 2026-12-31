@@ -657,12 +657,25 @@ def _build_planning(db: Session, user_ids: list[str], start: date, end: date, or
     )
     telework = fetch_all(
         db,
-        """SELECT user_id, iso_weekday FROM telework_plan
+        """SELECT user_id, iso_weekday, start_date, end_date FROM telework_plan
            WHERE user_id = ANY(:user_ids) AND validated_at IS NOT NULL AND is_deleted = FALSE
              AND start_date <= :end AND (end_date IS NULL OR end_date >= :start)""",
         params,
     )
-    remote_map = {(str(row["user_id"]), row["iso_weekday"]) for row in telework}
+    # Un plan couvre son jour de la semaine entre ses dates de début et de fin : un jour ponctuel
+    # (start_date = end_date) ne doit pas s'appliquer aux autres semaines (même règle que fn_expected_work_mode)
+    remote_plans: dict[tuple[str, int], list[tuple[date, date | None]]] = {}
+    for row in telework:
+        remote_plans.setdefault((str(row["user_id"]), row["iso_weekday"]), []).append(
+            (row["start_date"], row["end_date"])
+        )
+
+    def is_remote(user_id: str, day: date) -> bool:
+        return any(
+            debut <= day and (fin is None or day <= fin)
+            for debut, fin in remote_plans.get((user_id, day.isoweekday()), [])
+        )
+
     sessions = fetch_all(
         db,
         SESSION_SELECT + " AND s.user_id = ANY(:user_ids) AND s.work_date BETWEEN :start AND :end",
@@ -702,7 +715,7 @@ def _build_planning(db: Session, user_ids: list[str], start: date, end: date, or
             payload.append(
                 {
                     "date": day,
-                    "work_mode": "REMOTE" if (user_id, day.isoweekday()) in remote_map else "BUREAU",
+                    "work_mode": "REMOTE" if is_remote(user_id, day) else "BUREAU",
                     "holiday": holiday_map.get(day),
                     "absence": absence_label,
                     "sessions": sessions_map.get((user_id, day), []),
