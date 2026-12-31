@@ -25,20 +25,28 @@ describe("compterNav", () => {
       absences: liste({ EN_ATTENTE: 3 }),
       corrections: liste({ EN_ATTENTE: 2 }),
       anomalies: liste({ OUVERTE: 4, A_JUSTIFIER: 1, RESOLUE: 9 }),
+      teletravail: liste({ EN_ATTENTE: 1 }),
     };
     const features = [
       droit("ABSENCE_APPROVE_TEAM", "TEAM"),
       droit("POINTAGE_CORRECT_TEAM", "TEAM"),
       droit("ANOMALY_MANAGE_DEPARTMENT", "DEPARTMENT"),
+      droit("TELEWORK_VALIDATE_TEAM", "TEAM"),
     ];
-    expect(await compterNav(features, source)).toEqual({ aValider: 5, anomalies: 5 });
+    // 3 absences + 2 corrections + 1 jour de télétravail (TM-101)
+    expect(await compterNav(features, source)).toEqual({ aValider: 6, anomalies: 5 });
     // Une seule ligne demandée : seul le total compte
     expect(source.absences).toHaveBeenCalledWith({ scope: "TEAM", status: "EN_ATTENTE", page: 1, pageSize: 1 });
     expect(source.anomalies).toHaveBeenCalledWith(expect.objectContaining({ scope: "DEPARTMENT", status: "A_JUSTIFIER" }));
   });
 
   it("n'appelle pas l'API sans le droit correspondant", async () => {
-    const source: SourceCompteurs = { absences: liste({}), corrections: liste({}), anomalies: liste({}) };
+    const source: SourceCompteurs = {
+      absences: liste({}),
+      corrections: liste({}),
+      anomalies: liste({}),
+      teletravail: liste({}),
+    };
     expect(await compterNav([droit("ABSENCE_APPROVE_TEAM", "TEAM")], source)).toEqual({ aValider: 0, anomalies: 0 });
     expect(source.corrections).not.toHaveBeenCalled();
     expect(source.anomalies).not.toHaveBeenCalled();
@@ -49,6 +57,7 @@ describe("compterNav", () => {
       absences: vi.fn().mockRejectedValue(new Error("réseau")),
       corrections: liste({ EN_ATTENTE: 2 }),
       anomalies: liste({ OUVERTE: 1 }),
+      teletravail: liste({}),
     };
     const features = [
       droit("ABSENCE_APPROVE_TEAM", "TEAM"),

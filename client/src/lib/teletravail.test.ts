@@ -43,6 +43,15 @@ describe("télétravail", () => {
     expect(verifierJourTeletravail("2026-12-22", "2026-12-21", plans)).toBeNull();
   });
 
+  it("suit le statut du back : une demande refusée garde son motif et ne bloque plus le jour (TM-127)", () => {
+    const refuse = plan({ id: "t3", isoWeekday: 2, startDate: "2026-12-22", endDate: "2026-12-22", validatedAt: null, status: "REFUSEE", decisionReason: "Réunion d'équipe" });
+    expect(statutTeletravail(refuse)).toBe("REFUSEE");
+    expect(verifierJourTeletravail("2026-12-22", "2026-12-21", [refuse])).toBeNull();
+    expect(versDemandes([], [], undefined, [refuse])[0]).toMatchObject({ statut: "REFUSEE", commentaire: "Réunion d'équipe" });
+    const semaines = construireGrille("2026-12-01", [], [], "2026-12-21", [refuse]);
+    expect(semaines.flat().some((c) => c.teletravailEnAttente)).toBe(false);
+  });
+
   it("apparaît dans Mes demandes et, en attente, dans le planning", () => {
     const demandes = versDemandes([], [], undefined, [regulier, ponctuel]);
     expect(demandes[0]).toMatchObject({ nature: "TELETRAVAIL", statut: "EN_ATTENTE", annulable: false });

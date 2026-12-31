@@ -1,9 +1,11 @@
 /**
- * Règles de l'écran manager « À valider » (TM-123) : demandes en attente de l'équipe,
+ * Règles de l'écran manager « À valider » (TM-123) : demandes en attente de l'équipe
+ * (absences, corrections, télétravail ponctuel depuis TM-101),
  * périmètre du manager, validation groupée avec résultat ligne par ligne.
  */
-import type { Absence, CorrectionRequest, Feature, UserSummary } from "@/lib/api/types";
+import type { Absence, CorrectionRequest, Feature, TeleworkPlan, UserSummary } from "@/lib/api/types";
 import { detailAbsence, detailCorrection, messageErreurDemande } from "@/lib/demandes";
+import { detailTeletravail, statutTeletravail } from "@/lib/teletravail";
 
 export type Portee = "TEAM" | "DEPARTMENT" | "ALL";
 
@@ -22,7 +24,7 @@ export function porteeDe(features: Feature[], famille: string): Portee | null {
   return portees.reduce((a, b) => (ORDRE.indexOf(b) > ORDRE.indexOf(a) ? b : a));
 }
 
-export type NatureAValider = "ABSENCE" | "CORRECTION";
+export type NatureAValider = "ABSENCE" | "CORRECTION" | "TELETRAVAIL";
 export type FiltreAValider = "TOUS" | NatureAValider;
 
 export type DemandeAValider = {
@@ -41,11 +43,12 @@ export function nomComplet(user?: UserSummary | null): string {
   return user ? `${user.firstName} ${user.lastName}` : "Collaborateur";
 }
 
-/** Absences et corrections en attente, les plus anciennes d'abord (traitées en premier) */
+/** Absences, corrections et télétravail en attente, les plus anciennes d'abord (traitées en premier) */
 export function versDemandesAValider(
   absences: Absence[],
   corrections: CorrectionRequest[],
   fuseau?: string,
+  teletravail: TeleworkPlan[] = [],
 ): DemandeAValider[] {
   return [
     ...absences
@@ -71,6 +74,18 @@ export function versDemandesAValider(
         jour: c.workDate,
         commentaire: c.reason ?? null,
         groupable: false,
+      })),
+    ...teletravail
+      .filter((t) => statutTeletravail(t) === "EN_ATTENTE")
+      .map((t) => ({
+        id: t.id,
+        nature: "TELETRAVAIL" as const,
+        demandeur: nomComplet(t.user),
+        type: "Télétravail",
+        detail: detailTeletravail(t),
+        jour: t.startDate,
+        commentaire: null,
+        groupable: true,
       })),
   ].sort((a, b) => a.jour.localeCompare(b.jour) || a.demandeur.localeCompare(b.demandeur));
 }

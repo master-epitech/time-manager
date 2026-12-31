@@ -194,6 +194,8 @@ export interface ApiClient {
     absences(filtres: FiltresPerimetre): Promise<ListResponse<Absence>>;
     anomalies(filtres: FiltresPerimetre): Promise<ListResponse<Anomaly>>;
     corrections(filtres: FiltresPerimetre): Promise<ListResponse<CorrectionRequest>>;
+    /** Demandes de télétravail du périmètre (TM-127) */
+    teletravail(filtres: FiltresPerimetre): Promise<ListResponse<TeleworkPlan>>;
   };
   /** Décisions du manager sur les demandes de son périmètre (le back revérifie chaque demande) */
   validations: {
@@ -203,6 +205,8 @@ export interface ApiClient {
     refuserCorrection(correctionId: Uuid, motif: string): Promise<CorrectionRequest>;
     /** Classe une anomalie (traitée), avec un commentaire */
     classerAnomalie(anomalieId: Uuid, commentaire: string): Promise<Anomaly>;
+    approuverTeletravail(planId: Uuid): Promise<TeleworkPlan>;
+    refuserTeletravail(planId: Uuid, motif: string): Promise<TeleworkPlan>;
   };
 }
 
@@ -311,6 +315,7 @@ export const httpClient: ApiClient = {
     absences: (f) => request("GET", "/absences", { query: perimetreQuery(f) }),
     anomalies: (f) => request("GET", "/anomalies", { query: perimetreQuery(f) }),
     corrections: (f) => request("GET", "/corrections", { query: perimetreQuery(f) }),
+    teletravail: (f) => request("GET", "/telework", { query: perimetreQuery(f) }),
   },
   validations: {
     approuverAbsence: (id) => request("POST", `/absences/${id}/approve`),
@@ -318,6 +323,8 @@ export const httpClient: ApiClient = {
     approuverCorrection: (id, note) => request("POST", `/corrections/${id}/approve`, { body: { note } }),
     refuserCorrection: (id, motif) => request("POST", `/corrections/${id}/reject`, { body: { note: motif } }),
     classerAnomalie: (id, commentaire) => request("POST", `/anomalies/${id}/resolve`, { body: { note: commentaire } }),
+    approuverTeletravail: (id) => request("POST", `/telework/${id}/validate`),
+    refuserTeletravail: (id, motif) => request("POST", `/telework/${id}/reject`, { body: { reason: motif } }),
   },
 };
 

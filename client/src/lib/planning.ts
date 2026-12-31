@@ -3,7 +3,7 @@
  * construit à partir des jours renvoyés par GET /me/planning et des demandes de congé en attente.
  */
 import type { Absence, PlanningDay, TeleworkPlan, WorkSession } from "@/lib/api/types";
-import { couvre } from "@/lib/teletravail";
+import { couvre, statutTeletravail } from "@/lib/teletravail";
 import { ajouterJours, lundiDe } from "@/lib/temps";
 
 /** Une case du calendrier */
@@ -82,7 +82,7 @@ export function construireGrille(
 ): CaseJour[][] {
   const parJour = new Map(jours.map((j) => [j.date, j]));
   const enAttente = demandes.filter((a) => a.status === "EN_ATTENTE");
-  const teletravailEnAttente = teletravail.filter((t) => !t.validatedAt);
+  const teletravailEnAttente = teletravail.filter((t) => statutTeletravail(t) === "EN_ATTENTE");
   const { debut, fin } = bornesGrille(premier);
   const mois = premier.slice(0, 7);
 

@@ -11,6 +11,7 @@ import type {
   Kpis,
   MeContext,
   PlanningDay,
+  RequestStatus,
   TeleworkPlan,
   Team,
   User,
@@ -648,6 +649,14 @@ export const mockClient: ApiClient = {
       );
       return paginer(resultats, f.page, f.pageSize);
     },
+    async teletravail(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      const resultats = teletravail
+        .filter((t) => membres.has(t.userId) && (!f.status || statutDe(t) === f.status))
+        .map((t) => ({ ...t, status: statutDe(t), user: mocks.resume(utilisateurs.find((u) => u.id === t.userId)!) }));
+      return paginer(resultats, f.page, f.pageSize);
+    },
     async anomalies(f) {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
@@ -692,8 +701,42 @@ export const mockClient: ApiClient = {
       anomalies = anomalies.map((a) => (a.id === id ? classee : a));
       return classee;
     },
+    async approuverTeletravail(id) {
+      return deciderTeletravail(id, "APPROUVEE");
+    },
+    async refuserTeletravail(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return deciderTeletravail(id, "REFUSEE", motif);
+    },
   },
 };
+
+/** Statut d'un jour de télétravail : celui du back, sinon déduit de la validation */
+function statutDe(t: TeleworkPlan): RequestStatus {
+  return t.status ?? (t.validatedAt ? "APPROUVEE" : "EN_ATTENTE");
+}
+
+/** Même règles que l'API (TM-127) : périmètre du manager, demande encore en attente */
+async function deciderTeletravail(id: string, statut: "APPROUVEE" | "REFUSEE", motif?: string): Promise<TeleworkPlan> {
+  await attendre();
+  const { user } = utilisateurConnecte();
+  const plan = teletravail.find((t) => t.id === id);
+  if (!plan) throw erreur(404, "NOT_FOUND");
+  if (!membresDuPerimetre().has(plan.userId)) throw erreur(403, "FORBIDDEN");
+  if (statutDe(plan) !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+  const maintenant = new Date().toISOString();
+  const decide: TeleworkPlan = {
+    ...plan,
+    status: statut,
+    decidedBy: user.id,
+    decidedAt: maintenant,
+    decisionReason: motif ?? null,
+    validatedBy: statut === "APPROUVEE" ? user.id : null,
+    validatedAt: statut === "APPROUVEE" ? maintenant : null,
+  };
+  teletravail = teletravail.map((t) => (t.id === id ? decide : t));
+  return decide;
+}
 
 /** Décision sur une demande : même règles que l'API (périmètre, demande encore en attente) */
 async function decider<T extends { id: string; userId: string; status: string }>(
@@ -747,6 +790,7 @@ export function resetMockData(): void {
   sessions = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
   utilisateurs = mocks.UTILISATEURS.map((u) => ({ ...u }));
   equipesBrutes = mocks.EQUIPES.map((e) => ({ ...e }));
+  teletravail = mocks.TELETRAVAIL.map((t) => ({ ...t }));
 }
 
 /** Heure d'arrivée au-delà de laquelle on compte un retard (planning 09:00 + 15 min de tolérance) */

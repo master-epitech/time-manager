@@ -15,9 +15,9 @@ export function estPonctuel(plan: TeleworkPlan): boolean {
   return plan.endDate === plan.startDate;
 }
 
-/** Statut affiché : validée ou en attente (le refus arrive avec TM-127) */
+/** Statut de la demande : celui du back (TM-127), sinon déduit de la validation */
 export function statutTeletravail(plan: TeleworkPlan): RequestStatus {
-  return plan.validatedAt ? "APPROUVEE" : "EN_ATTENTE";
+  return plan.status ?? (plan.validatedAt ? "APPROUVEE" : "EN_ATTENTE");
 }
 
 /** "23/12 · ponctuel" ou "Tous les mercredis depuis le 01/09" */
@@ -44,9 +44,10 @@ export function verifierJourTeletravail(jour: string, aujourdhui: string, plans:
   if (!jour) return "Choisissez un jour.";
   if (jour < aujourdhui) return "Le jour doit être aujourd'hui ou plus tard.";
   if (jourSemaineIso(jour) > 5) return "Choisissez un jour ouvré (du lundi au vendredi).";
-  const existant = plans.find((p) => couvre(p, jour));
+  // Une demande refusée ne bloque pas une nouvelle demande pour le même jour
+  const existant = plans.find((p) => couvre(p, jour) && statutTeletravail(p) !== "REFUSEE");
   if (existant) {
-    return existant.validatedAt
+    return statutTeletravail(existant) === "APPROUVEE"
       ? "Ce jour est déjà en télétravail."
       : "Vous avez déjà une demande de télétravail en attente pour ce jour.";
   }

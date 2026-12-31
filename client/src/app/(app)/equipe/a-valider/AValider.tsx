@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/layout";
 import { Badge, Button, Card, Icon, Input } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { toutesLesPages } from "@/lib/api/pagination";
-import type { Absence, CorrectionRequest } from "@/lib/api/types";
+import type { Absence, CorrectionRequest, TeleworkPlan } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/SessionProvider";
 import { cn } from "@/lib/cn";
 import { signalerChangementCompteurs } from "@/lib/compteurs";
@@ -23,8 +23,12 @@ import styles from "./page.module.css";
 const FILTRES: { code: FiltreAValider; libelle: string }[] = [
   { code: "TOUS", libelle: "Toutes" },
   { code: "ABSENCE", libelle: "Congés et absences" },
+  { code: "TELETRAVAIL", libelle: "Télétravail" },
   { code: "CORRECTION", libelle: "Corrections" },
 ];
+
+/** Couleur et icône de chaque nature de demande */
+const DOMAINE_NATURE = { ABSENCE: "conges", CORRECTION: "temps", TELETRAVAIL: "teletravail" } as const;
 
 type Bilan = { action: "valider" | "refuser"; resultats: ResultatDecision[] };
 
@@ -34,8 +38,13 @@ export function AValider() {
   const fuseau = me?.organisation.timezone ?? "Europe/Paris";
   const porteeAbsences = me ? porteeDe(me.features, "ABSENCE_APPROVE") : null;
   const porteeCorrections = me ? porteeDe(me.features, "POINTAGE_CORRECT") : null;
+  const porteeTeletravail = me ? porteeDe(me.features, "TELEWORK_VALIDATE") : null;
 
-  const [donnees, setDonnees] = useState<{ absences: Absence[]; corrections: CorrectionRequest[] } | null>(null);
+  const [donnees, setDonnees] = useState<{
+    absences: Absence[];
+    corrections: CorrectionRequest[];
+    teletravail: TeleworkPlan[];
+  } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [filtre, setFiltre] = useState<FiltreAValider>("TOUS");
@@ -57,20 +66,25 @@ export function AValider() {
             api.perimetre.corrections({ scope: porteeCorrections, status: "EN_ATTENTE", page, pageSize: 100 }),
           )
         : Promise.resolve([]),
+      porteeTeletravail
+        ? toutesLesPages((page) =>
+            api.perimetre.teletravail({ scope: porteeTeletravail, status: "EN_ATTENTE", page, pageSize: 100 }),
+          )
+        : Promise.resolve([]),
     ])
-      .then(([absences, corrections]) => {
+      .then(([absences, corrections, teletravail]) => {
         if (!actif) return;
-        setDonnees({ absences, corrections });
+        setDonnees({ absences, corrections, teletravail });
         setErreur(null);
       })
       .catch((e) => actif && setErreur(e instanceof ApiError ? e.message : "Impossible de charger les demandes."));
     return () => {
       actif = false;
     };
-  }, [me, porteeAbsences, porteeCorrections, version]);
+  }, [me, porteeAbsences, porteeCorrections, porteeTeletravail, version]);
 
   const demandes = useMemo(
-    () => (donnees ? versDemandesAValider(donnees.absences, donnees.corrections, fuseau) : []),
+    () => (donnees ? versDemandesAValider(donnees.absences, donnees.corrections, fuseau, donnees.teletravail) : []),
     [donnees, fuseau],
   );
   const visibles = filtrerAValider(demandes, filtre);
@@ -98,6 +112,11 @@ export function AValider() {
     const resultats = await deciderEnLot(cibles, (d) => {
       if (d.nature === "ABSENCE") {
         return action === "valider" ? api.validations.approuverAbsence(d.id) : api.validations.refuserAbsence(d.id, motif);
+      }
+      if (d.nature === "TELETRAVAIL") {
+        return action === "valider"
+          ? api.validations.approuverTeletravail(d.id)
+          : api.validations.refuserTeletravail(d.id, motif);
       }
       return action === "valider"
         ? api.validations.approuverCorrection(d.id)
@@ -251,7 +270,7 @@ export function AValider() {
                       </td>
                       <th scope="row">{d.demandeur}</th>
                       <td>
-                        <Badge domaine={d.nature === "ABSENCE" ? "conges" : "temps"}>{d.type}</Badge>
+                        <Badge domaine={DOMAINE_NATURE[d.nature]}>{d.type}</Badge>
                       </td>
                       <td className={styles.mono}>{d.detail}</td>
                       <td className={styles.discret}>{d.commentaire ?? "—"}</td>
