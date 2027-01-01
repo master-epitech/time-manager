@@ -89,12 +89,32 @@ Variables du dépôt (Settings → Secrets and variables → Actions → Variabl
    (Packages → Package settings → Change visibility) ou faire `docker login ghcr.io` sur le serveur
    avec un jeton `read:packages`.
 
+## HTTPS (TM-106)
+
+Un serveur passe en HTTPS dès que son `.env` contient `DOMAIN=<domaine>` ; sans cette ligne, il reste en
+HTTP. Avant de l'ajouter :
+
+1. le domaine pointe vers le serveur (sans domaine à soi : `<ip>.sslip.io`, qui renvoie vers l'IP) ;
+2. les ports 80 et 443 sont ouverts et `PROXY_PORT=80` ;
+3. `https://<domaine>/auth/callback` est déclarée dans l'application Entra ID (connexion Microsoft).
+
+Au déploiement suivant, `deploy/deploy.sh` ajoute `docker-compose.https.yml` et demande le certificat
+Let's Encrypt. Le site est coupé quelques secondes, la première fois seulement : certbot prend le port 80.
+Si la demande échoue, l'ancien proxy redémarre et le déploiement s'arrête.
+
+- Le port 80 redirige tout vers `https://<domaine>`, même une visite par l'adresse IP.
+- `CORS_ORIGINS` et `MS_REDIRECT_URI` sont déduits de `DOMAIN` ; leurs valeurs dans le `.env` sont ignorées.
+- Le service `certbot` renouvelle le certificat avant son expiration, et nginx le relit toutes les 6 h.
+- HSTS dure un an : un navigateur déjà venu refuse ensuite le HTTP sur ce domaine.
+
+Contrôle sur le serveur : `docker logs time-manager-production-certbot-1` (vide si tout va bien).
+
 ## Ce que fait un déploiement
 
 Le job `deploy` de `.github/workflows/cd.yml` :
 
 1. copie sur le serveur les fichiers de lancement **de la version déployée** (`docker-compose.yml`,
-   `docker-compose.images.yml`, `proxy/nginx.conf`, le schéma SQL, `deploy/deploy.sh`) ;
+   `docker-compose.images.yml`, `docker-compose.https.yml`, `proxy/`, le schéma SQL, `deploy/deploy.sh`) ;
 2. lance `deploy/deploy.sh <environnement> <tag>` : `docker compose pull`, migrations de la base
    (`alembic upgrade head`), `up -d`, recréation du proxy (pour relire la configuration nginx), comptes
    de démonstration en préproduction, `docker image prune -f`.
@@ -167,7 +187,7 @@ Ce que ce choix implique :
 - Processeur x64 : `IMAGE_PLATFORMS` reste à sa valeur par défaut (`linux/amd64`).
 - Ouvrir 80 et 443 (règles du groupe de sécurité réseau de chaque VM).
 - Une alerte de budget (20 $/mois) pour suivre la consommation du crédit.
-- HTTPS (ticket à part) : un domaine du Student Pack (`app.` et `preprod.`) ou `<ip>.sslip.io`,
+- HTTPS (voir « HTTPS ») : un domaine du Student Pack (`app.` et `preprod.`) ou `<ip>.sslip.io`,
   avec un certificat Let's Encrypt.
 
 Mise en place :

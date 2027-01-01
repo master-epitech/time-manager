@@ -1,0 +1,39 @@
+# HTTPS sur un serveur (TM-106) : ajouté par deploy/deploy.sh quand le .env contient DOMAIN.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml -f docker-compose.https.yml up -d
+#
+# Le premier certificat Let's Encrypt est demandé par deploy/deploy.sh ; certbot le renouvelle ensuite.
+# PROXY_PORT doit valoir 80 : Let's Encrypt vérifie le domaine sur ce port.
+
+services:
+  proxy:
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN manquant dans .env}
+    ports:
+      - "443:443"
+    volumes:
+      # Modèles complétés avec DOMAIN au démarrage de nginx, écrits dans /etc/nginx/conf.d
+      - ./proxy/https:/etc/nginx/templates:ro
+      - ./proxy/reload.sh:/docker-entrypoint.d/40-reload.sh:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
+
+  api:
+    environment:
+      CORS_ORIGINS: https://${DOMAIN}
+      MS_REDIRECT_URI: https://${DOMAIN}/auth/callback
+
+  # Renouvelle le certificat avant son expiration (vérifié deux fois par jour)
+  certbot:
+    image: certbot/certbot:v5.12.1
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'trap exit TERM; while :; do certbot renew --quiet --webroot -w /var/www/acme; sleep 12h & wait $$!; done'
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme:/var/www/acme
+
+volumes:
+  letsencrypt:
+  acme:

@@ -1,0 +1,14 @@
+# Port 80 (TM-106) : vérification du domaine par Let's Encrypt, tout le reste part en HTTPS
+server {
+    listen 80 default_server;
+    server_name ${DOMAIN};
+    server_tokens off;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+
+    location / {
+        return 301 https://${DOMAIN}$request_uri;
+    }
+}

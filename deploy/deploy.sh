@@ -7,7 +7,7 @@
 #   deploy/deploy.sh production 0.1.0 --rollback   retour arrière : sans migration de la base
 #
 # Le .env du dossier (jamais versionné) contient la configuration du serveur : PROXY_PORT,
-# POSTGRES_PASSWORD, JWT_SECRET… Voir docs/deploiement.md.
+# POSTGRES_PASSWORD, JWT_SECRET… Avec DOMAIN, le serveur passe en HTTPS (TM-106). Voir docs/deploiement.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,6 +23,10 @@ export IMAGE_PREFIX=${IMAGE_PREFIX:-ghcr.io/master-epitech}
 
 # Un projet docker compose par environnement : préprod et prod peuvent tourner sur la même machine
 compose=(docker compose -p "time-manager-$environnement" -f docker-compose.yml -f docker-compose.images.yml)
+domaine=$(sed -n 's/^DOMAIN=//p' .env)
+if [ -n "$domaine" ]; then
+  compose+=(-f docker-compose.https.yml)
+fi
 
 echo "Déploiement de $IMAGE_PREFIX/*:$TAG en $environnement"
 "${compose[@]}" pull
@@ -30,6 +34,17 @@ echo "Déploiement de $IMAGE_PREFIX/*:$TAG en $environnement"
 # et l'ancienne version reste en ligne. Une ancienne image ne connaît pas les migrations récentes.
 if [ -z "$rollback" ]; then
   "${compose[@]}" run --rm -T api alembic upgrade head
+fi
+# Premier certificat Let's Encrypt (TM-106) : certbot prend le port 80 le temps de la demande. En cas
+# d'échec, l'ancien proxy redémarre et le déploiement s'arrête.
+if [ -n "$domaine" ] &&
+  ! "${compose[@]}" run --rm -T --entrypoint test certbot -e "/etc/letsencrypt/live/$domaine/fullchain.pem"; then
+  "${compose[@]}" stop proxy
+  if ! "${compose[@]}" run --rm -T -p 80:80 --entrypoint certbot certbot certonly --standalone \
+    --non-interactive --agree-tos --register-unsafely-without-email --cert-name "$domaine" -d "$domaine"; then
+    "${compose[@]}" start proxy
+    exit 1
+  fi
 fi
 "${compose[@]}" up -d --remove-orphans --wait
 # La configuration nginx est un fichier monté que la copie vient de remplacer : un proxy déjà

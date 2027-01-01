@@ -228,7 +228,7 @@ jobs:
           UTILISATEUR: ${{ secrets.DEPLOY_USER }}
         run: |
           ssh_opts=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes)
-          tar czf - docker-compose.yml docker-compose.images.yml proxy/nginx.conf \
+          tar czf - docker-compose.yml docker-compose.images.yml docker-compose.https.yml proxy \
               server/db/trinity_market_db-4.sql deploy/deploy.sh \
             | ssh "${ssh_opts[@]}" "$UTILISATEUR@$HOST" "mkdir -p '$DEPLOY_PATH' && tar xzf - -C '$DEPLOY_PATH'"
           ssh "${ssh_opts[@]}" "$UTILISATEUR@$HOST" "bash '$DEPLOY_PATH/deploy/deploy.sh' '$ENVIRONNEMENT' '$TAG'"
