@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Jetons et mot de passe factices des tests du client API"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^client/src/lib/api/http\.test\.ts$''',
+  '''^client/src/lib/api/mock-mot-de-passe\.test\.ts$''',
+]

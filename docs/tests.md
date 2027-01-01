@@ -67,6 +67,8 @@ Le workflow `.github/workflows/ci.yml` s'exécute à chaque pull request et à c
 | Front | installation → ESLint → génération des types de routes → TypeScript → Vitest → build de production |
 | Docker | validité de `docker-compose.yml` et de la surcharge de développement → build de l'image de production du front |
 | Back | Ruff → pytest (dès que `server/pyproject.toml` existe) |
+| Secrets | gitleaks sur tout l'historique ; faux positifs connus dans `.gitleaks.toml` ; échec aussi si aucun commit n'a pu être lu |
+| Dépendances | `npm audit` du front (bloquant à partir de « high » pour la production, avertissement pour les outils de dev) → `pip-audit` sur les versions de production de `uv.lock` (bloquant) |
 
 Une étape en échec arrête le job et marque la pull request en rouge ; le détail de l'erreur est
 consultable dans l'onglet **Checks** de la pull request.
