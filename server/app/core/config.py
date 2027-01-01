@@ -57,6 +57,11 @@ class Settings(BaseSettings):
             raise RuntimeError("JWT_SECRET de développement interdit en production")
         if self.ms_auth_mode == "real" and not self.ms_client_id:
             raise RuntimeError("MS_CLIENT_ID manquant en production")
+        origins = self.cors_origin_list
+        if not origins or "*" in origins:
+            raise RuntimeError("CORS_ORIGINS doit lister le domaine réel en production (pas « * »)")
+        if any("localhost" in origin or "127.0.0.1" in origin for origin in origins):
+            raise RuntimeError("CORS_ORIGINS de développement (localhost) interdit en production")
 
 
 @lru_cache
