@@ -4,7 +4,9 @@
 #   Développement : docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 #
 # Application : http://localhost:8080 (port modifiable avec PROXY_PORT dans .env)
-# Les variables viennent du fichier .env (copier .env.example) ; sans .env, les valeurs par défaut s'appliquent.
+# Les variables viennent du fichier .env (copier .env.example, ./start.sh le fait ; en production,
+# .env.production.example). POSTGRES_PASSWORD, REDIS_PASSWORD et JWT_SECRET sont obligatoires :
+# sans eux, docker compose refuse de démarrer (TM-112).
 
 name: time-manager
 
@@ -15,7 +17,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-timemanager}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-timemanager}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env (copier .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-timemanager}
     volumes:
       - db-data:/var/lib/postgresql/data
@@ -31,11 +33,15 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env (copier .env.example)}"]
+    environment:
+      # Lu par redis-cli (healthcheck) : le mot de passe n'apparaît pas dans la commande
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env (copier .env.example)}
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # « ping » sans mot de passe répond NOAUTH mais sort en 0 : on exige PONG
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -47,15 +53,16 @@ services:
       context: ./server
       dockerfile: Dockerfile.prod
     restart: unless-stopped
-    # Toutes les variables du .env (JWT_SECRET, MS_AUTH_MODE…) ; facultatif, l'API a des valeurs par défaut
+    # Toutes les variables du .env (MS_AUTH_MODE, CORS_ORIGINS…) ; les autres ont une valeur par défaut
     env_file:
       - path: .env
         required: false
     environment:
-      # Construite à partir des valeurs de la base (prioritaire sur le .env) : pilote psycopg 3,
-      # et un ancien DATABASE_URL en postgresql:// dans un .env existant n'a plus d'effet
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-timemanager}:${POSTGRES_PASSWORD:-timemanager}@db:5432/${POSTGRES_DB:-timemanager}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      # Construites à partir des mots de passe (prioritaires sur le .env) : pilote psycopg 3, et un
+      # ancien DATABASE_URL ou REDIS_URL sans mot de passe dans un .env existant n'a plus d'effet
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-timemanager}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env (copier .env.example)}@db:5432/${POSTGRES_DB:-timemanager}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env (copier .env.example)}@redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET manquant dans .env (copier .env.example)}
     depends_on:
       db:
         condition: service_healthy

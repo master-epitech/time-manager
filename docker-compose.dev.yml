@@ -1,17 +1,18 @@
 # Surcharge de développement (TM-26) :
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 # - le front tourne en « npm run dev » avec rechargement automatique (code monté depuis le PC) ;
-# - la base (5432) et Redis (6379) sont accessibles depuis le PC (DBeaver, pgAdmin, tests…) ;
+# - la base et Redis sont accessibles depuis le PC seulement, pas depuis le réseau (DBeaver, pgAdmin, tests…),
+#   sur DB_PORT (5432) et REDIS_PORT (6379), modifiables dans .env si ces ports sont déjà pris ;
 # - l'API tourne avec --reload (code de server/ monté depuis le PC).
 
 services:
   db:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
 
   redis:
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
 
   api:
     build:

@@ -256,7 +256,7 @@ erreurs `{ error: { code, message, details }, requestId }`, pagination `page` / 
 | --- | --- | --- |
 | Commande | `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` | `docker compose up --build` |
 | Front | `next dev`, rechargement automatique (code monté) | serveur autonome Next.js, image légère, utilisateur non-root |
-| Base / Redis | exposés sur le PC (5432, 6379) | non exposés |
+| Base / Redis | exposés sur le PC seulement (`DB_PORT` 5432, `REDIS_PORT` 6379) | non exposés |
 | API | `uvicorn --reload` | `uvicorn`, 2 workers, utilisateur non-root |
 
 Les variables sont décrites dans `.env.example` ; le fichier `.env` n'est jamais versionné.

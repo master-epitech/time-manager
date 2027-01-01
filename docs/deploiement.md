@@ -63,11 +63,25 @@ Variables du dépôt (Settings → Secrets and variables → Actions → Variabl
 
 1. Installer Docker et le plugin compose ; créer l'utilisateur de déploiement et l'ajouter au groupe `docker`.
 2. Ajouter la clé publique de déploiement dans `~/.ssh/authorized_keys` de cet utilisateur.
-3. Créer le dossier et son `.env` (jamais versionné), à partir du `.env.example` du dépôt :
+3. Créer le dossier et son `.env` (jamais versionné), à partir du `.env.production.example` du dépôt
+   (`.env.example` en préproduction, qui garde `MS_AUTH_MODE=fake` et n'a pas `ENV=production`) :
    ```
    sudo mkdir -p /opt/time-manager && sudo chown deploy: /opt/time-manager
-   scp .env.example deploy@<serveur>:/opt/time-manager/.env   # puis y changer POSTGRES_PASSWORD, JWT_SECRET, PROXY_PORT…
+   scp .env.production.example deploy@<serveur>:/opt/time-manager/.env
    ```
+   Puis générer les secrets **sur le serveur**, sans jamais les afficher ni les copier ailleurs, un jeu
+   différent par environnement (TM-112) :
+   ```
+   cd /opt/time-manager
+   for cle in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET; do
+     sed -i "/^$cle=/d" .env && echo "$cle=$(openssl rand -hex 32)" >> .env
+   done
+   chmod 600 .env
+   ```
+   Sans l'un de ces trois secrets, `docker compose` refuse de démarrer (le déploiement échoue avant
+   de toucher aux conteneurs). Les seuls secrets hors du serveur sont ceux de GitHub (`DEPLOY_*`).
+   Attention : changer `POSTGRES_PASSWORD` après le premier démarrage ne change pas le mot de passe
+   d'une base déjà créée (il faut aussi un `ALTER USER` dans PostgreSQL).
    Préproduction et production sur la même machine : deux dossiers (variable `DEPLOY_PATH`) et deux
    `PROXY_PORT` différents ; chaque environnement est un projet compose distinct
    (`time-manager-preprod`, `time-manager-production`).
