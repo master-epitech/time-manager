@@ -277,7 +277,7 @@ Les variables sont décrites dans `.env.example` ; le fichier `.env` n'est jamai
   `Permissions-Policy`. Compromis : `script-src` garde `'unsafe-inline'`, car les pages Next.js sont
   pré-rendues au build et leurs scripts inline ne peuvent pas porter un nonce par requête ; le retirer
   demanderait un rendu dynamique de toutes les pages. La documentation de l'API (`/api/docs`, `/api/redoc`) a sa
-  propre CSP, qui autorise `cdn.jsdelivr.net` (Swagger et ReDoc). `Strict-Transport-Security` arrive avec le HTTPS (TM-106).
+  propre CSP, qui autorise `cdn.jsdelivr.net` (Swagger et ReDoc). `Strict-Transport-Security` est ajouté avec le HTTPS (TM-106).
 - **CORS** : en production, l'API refuse de démarrer si `CORS_ORIGINS` contient `*`, est vide ou vise
   `localhost` ; seul le domaine réel est autorisé.
 - **CSRF** : risque faible, l'API n'utilise aucun cookie ; le jeton est envoyé dans l'en-tête
