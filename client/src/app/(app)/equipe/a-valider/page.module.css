@@ -1,0 +1,157 @@
+/* Messages */
+
+.erreur {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  margin: 0;
+  padding: var(--espace-3) var(--espace-4);
+  border-radius: var(--rayon-m);
+  font-weight: 600;
+}
+.erreur {
+  background: var(--anomalie-teinte);
+  color: var(--anomalie-texte);
+}
+
+/* Onglets de filtre */
+.filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-2);
+  margin-bottom: var(--espace-4);
+}
+.filtre {
+  min-height: var(--cible-min);
+  padding: 0 var(--espace-4);
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--encre);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filtre:hover {
+  border-color: var(--lilas);
+}
+.filtre:focus-visible {
+  outline: none;
+  box-shadow: var(--anneau-focus);
+}
+.filtreActif {
+  background: var(--lilas);
+  border-color: var(--lilas);
+  color: var(--surface);
+}
+
+/* Tableau */
+.cadreTableau {
+  overflow-x: auto;
+  border: 1px solid var(--bordure-ligne);
+  border-radius: var(--rayon-m);
+}
+.tableau {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.tableau th,
+.tableau td {
+  padding: var(--espace-3) var(--espace-4);
+  text-align: left;
+  border-bottom: 1px solid var(--bordure-ligne);
+  vertical-align: middle;
+}
+.tableau thead th {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gris);
+  background: var(--lilas-teinte-legere);
+}
+.tableau tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tableau tbody tr:last-child > * {
+  border-bottom: none;
+}
+.mono {
+  font-family: var(--police-mono);
+}
+.discret {
+  color: var(--gris);
+}
+.vide {
+  margin: 0;
+  color: var(--gris);
+}
+
+
+.colCase {
+  width: 44px;
+}
+.colCase input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--lilas);
+}
+.selectionnee {
+  background: var(--lilas-teinte-legere);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-2);
+}
+.refus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  min-width: 240px;
+}
+.vide {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+}
+.bilan {
+  padding: var(--espace-3) var(--espace-4);
+  border-radius: var(--rayon-m);
+  background: var(--teletravail-teinte);
+  color: var(--teletravail);
+}
+.bilanPartiel {
+  background: var(--anomalie-teinte);
+  color: var(--anomalie-texte);
+}
+.bilan p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+}
+.bilan ul {
+  margin: var(--espace-2) 0 0;
+}
+.recap {
+  margin: 0;
+  padding-left: var(--espace-5);
+  line-height: 1.7;
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--gris);
+}
+.horsEcran {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

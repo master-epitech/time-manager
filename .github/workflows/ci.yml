@@ -90,11 +90,23 @@ jobs:
 
       - name: Validité du docker-compose (prod et dev)
         if: steps.presence.outputs.actif == 'true'
+        env:
+          POSTGRES_PASSWORD: ci
+          REDIS_PASSWORD: ci
+          JWT_SECRET: ci
         run: |
+          # Sans secret, docker compose doit refuser de démarrer (TM-112)
+          if env -u POSTGRES_PASSWORD -u REDIS_PASSWORD -u JWT_SECRET \
+            docker compose --env-file /dev/null -f docker-compose.yml config --quiet 2>/dev/null; then
+            echo "::error file=docker-compose.yml::docker compose accepte une configuration sans secret"
+            exit 1
+          fi
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           if [ -f docker-compose.images.yml ]; then
             docker compose -f docker-compose.yml -f docker-compose.images.yml config --quiet
+            DOMAIN=ci.example docker compose -f docker-compose.yml -f docker-compose.images.yml \
+              -f docker-compose.https.yml config --quiet
           fi
 
       - name: Build de l'image de production du front

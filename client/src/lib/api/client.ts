@@ -1,3 +1,4 @@
+import { jourSemaineIso } from "@/lib/temps";
 import { request } from "./http";
 import { clearToken, setToken } from "./session";
 import type {
@@ -16,8 +17,14 @@ import type {
   LeaveBalance,
   ListResponse,
   LoginRequest,
+  LoginResponse,
   MeContext,
+  MicrosoftCode,
+  MicrosoftConfig,
   NotificationList,
+  PlanningDay,
+  TeamPlanningRow,
+  TeleworkPlan,
   Profile,
   ProfileCode,
   Team,
@@ -44,6 +51,8 @@ export type NewCorrection = {
 
 /** Filtres des listes « d'un périmètre » (équipe ou département) : pointages, absences, anomalies */
 export type FiltresPerimetre = {
+  /** Périmètre demandé ; par défaut déduit du filtre (équipe, département, sinon tout) */
+  scope?: "TEAM" | "DEPARTMENT" | "ALL";
   teamId?: Uuid;
   departmentId?: Uuid;
   from?: IsoDate;
@@ -108,17 +117,35 @@ export interface ApiClient {
     me(): Promise<MeContext>;
     /** Changer son mot de passe (comptes avec mot de passe uniquement) */
     changePassword(currentPassword: string, newPassword: string): Promise<void>;
+    /** Paramètres pour rediriger vers Microsoft ; null si la connexion Microsoft n'est pas disponible */
+    microsoftConfig(): Promise<MicrosoftConfig | null>;
+    /** Connexion avec le code renvoyé par Microsoft (403 AUTH_MICROSOFT_NOT_LINKED si aucun compte lié) */
+    microsoftLogin(code: MicrosoftCode): Promise<void>;
+    /** Lie le compte Microsoft au compte connecté (première connexion Microsoft) */
+    microsoftLink(code: MicrosoftCode): Promise<void>;
   };
   clock: {
     /** Pointer une entrée ou une sortie ; le lieu est déduit du planning (R19) */
     punch(type: ClockType): Promise<ClockEvent>;
     mySessions(periode: Periode): Promise<ListResponse<WorkSession>>;
   };
+  planning: {
+    /** Jours du planning de l'utilisateur connecté, bornes incluses */
+    mine(periode: Periode): Promise<ListResponse<PlanningDay>>;
+  };
+  telework: {
+    /** Mes jours de télétravail, réguliers ou ponctuels, validés ou en attente */
+    mine(): Promise<ListResponse<TeleworkPlan>>;
+    /** Demande ponctuelle : un seul jour, à valider par le manager */
+    requestDay(jour: IsoDate): Promise<TeleworkPlan>;
+  };
   absences: {
     mine(): Promise<ListResponse<Absence>>;
     myBalances(period: string): Promise<ListResponse<LeaveBalance>>;
     types(): Promise<ListResponse<AbsenceType>>;
     request(absence: NewAbsence): Promise<Absence>;
+    /** Annule une demande encore en attente (409 INVALID_STATE sinon) */
+    cancel(absenceId: Uuid): Promise<void>;
   };
   anomalies: {
     mine(): Promise<ListResponse<Anomaly>>;
@@ -140,6 +167,8 @@ export interface ApiClient {
     assign(id: Uuid, affectation: Affectation): Promise<User>;
     deactivate(id: Uuid): Promise<void>;
     activate(id: Uuid): Promise<void>;
+    /** Anonymisation irréversible d'un compte déjà désactivé (409 INVALID_STATE s'il est actif) */
+    anonymize(id: Uuid): Promise<User>;
   };
   teams: {
     list(departmentId?: Uuid): Promise<ListResponse<Team>>;
@@ -150,6 +179,8 @@ export interface ApiClient {
     addMembers(id: Uuid, userIds: Uuid[]): Promise<Team>;
     removeMember(id: Uuid, userId: Uuid): Promise<void>;
     setManager(id: Uuid, nomination: NominationManager): Promise<void>;
+    /** Planning de chaque membre actif : lieu, absences validées, sessions pointées, jour par jour */
+    planning(id: Uuid, periode: Periode): Promise<ListResponse<TeamPlanningRow>>;
   };
   departments: {
     list(): Promise<ListResponse<Department>>;
@@ -162,6 +193,20 @@ export interface ApiClient {
     clockEvents(filtres: FiltresPerimetre): Promise<ListResponse<ClockEvent>>;
     absences(filtres: FiltresPerimetre): Promise<ListResponse<Absence>>;
     anomalies(filtres: FiltresPerimetre): Promise<ListResponse<Anomaly>>;
+    corrections(filtres: FiltresPerimetre): Promise<ListResponse<CorrectionRequest>>;
+    /** Demandes de télétravail du périmètre (TM-127) */
+    teletravail(filtres: FiltresPerimetre): Promise<ListResponse<TeleworkPlan>>;
+  };
+  /** Décisions du manager sur les demandes de son périmètre (le back revérifie chaque demande) */
+  validations: {
+    approuverAbsence(absenceId: Uuid): Promise<Absence>;
+    refuserAbsence(absenceId: Uuid, motif: string): Promise<Absence>;
+    approuverCorrection(correctionId: Uuid, note?: string): Promise<CorrectionRequest>;
+    refuserCorrection(correctionId: Uuid, motif: string): Promise<CorrectionRequest>;
+    /** Classe une anomalie (traitée), avec un commentaire */
+    classerAnomalie(anomalieId: Uuid, commentaire: string): Promise<Anomaly>;
+    approuverTeletravail(planId: Uuid): Promise<TeleworkPlan>;
+    refuserTeletravail(planId: Uuid, motif: string): Promise<TeleworkPlan>;
   };
 }
 
@@ -171,11 +216,11 @@ const periodeQuery = ({ from, to }: Periode) => ({ date_from: from, date_to: to 
 export const httpClient: ApiClient = {
   auth: {
     async login(credentials) {
-      const { accessToken } = await request<{ accessToken: string }>("POST", "/auth/login", {
+      const { accessToken, refreshToken } = await request<LoginResponse>("POST", "/auth/login", {
         body: credentials,
         auth: false,
       });
-      setToken(accessToken);
+      setToken(accessToken, refreshToken ?? null);
     },
     async logout() {
       try {
@@ -187,16 +232,34 @@ export const httpClient: ApiClient = {
     me: () => request("GET", "/auth/me"),
     changePassword: (currentPassword, newPassword) =>
       request("POST", "/auth/change-password", { body: { currentPassword, newPassword } }),
+    microsoftConfig: () => request("GET", "/auth/microsoft/config", { auth: false }),
+    async microsoftLogin(code) {
+      const { accessToken, refreshToken } = await request<LoginResponse>("POST", "/auth/microsoft", {
+        body: code,
+        auth: false,
+      });
+      setToken(accessToken, refreshToken ?? null);
+    },
+    microsoftLink: (code) => request("POST", "/auth/microsoft/link", { body: code }),
   },
   clock: {
     punch: (type) => request("POST", "/me/clock-events", { body: { type } }),
     mySessions: (periode) => request("GET", "/me/clock-sessions", { query: periodeQuery(periode) }),
+  },
+  planning: {
+    mine: (periode) => request("GET", "/me/planning", { query: periodeQuery(periode) }),
+  },
+  telework: {
+    mine: () => request("GET", "/me/telework"),
+    requestDay: (jour) =>
+      request("POST", "/me/telework", { body: { isoWeekday: jourSemaineIso(jour), startDate: jour, endDate: jour } }),
   },
   absences: {
     mine: () => request("GET", "/me/absences"),
     myBalances: (period) => request("GET", "/me/leave-balances", { query: { period } }),
     types: () => request("GET", "/absence-types"),
     request: (absence) => request("POST", "/me/absences", { body: absence }),
+    cancel: (absenceId) => request("DELETE", `/me/absences/${absenceId}`),
   },
   anomalies: {
     mine: () => request("GET", "/me/anomalies"),
@@ -229,6 +292,7 @@ export const httpClient: ApiClient = {
     assign: (id, affectation) => request("POST", `/users/${id}/assignment`, { body: affectation }),
     deactivate: (id) => request("POST", `/users/${id}/deactivate`),
     activate: (id) => request("POST", `/users/${id}/activate`),
+    anonymize: (id) => request("POST", `/users/${id}/anonymize`),
   },
   teams: {
     list: (departmentId) => request("GET", "/teams", { query: { department_id: departmentId } }),
@@ -238,6 +302,7 @@ export const httpClient: ApiClient = {
     addMembers: (id, userIds) => request("POST", `/teams/${id}/members`, { body: { userIds } }),
     removeMember: (id, userId) => request("DELETE", `/teams/${id}/members/${userId}`),
     setManager: (id, nomination) => request("POST", `/teams/${id}/manager`, { body: nomination }),
+    planning: (id, periode) => request("GET", `/teams/${id}/planning`, { query: periodeQuery(periode) }),
   },
   departments: {
     list: () => request("GET", "/departments"),
@@ -249,13 +314,24 @@ export const httpClient: ApiClient = {
     clockEvents: (f) => request("GET", "/clock-events", { query: perimetreQuery(f) }),
     absences: (f) => request("GET", "/absences", { query: perimetreQuery(f) }),
     anomalies: (f) => request("GET", "/anomalies", { query: perimetreQuery(f) }),
+    corrections: (f) => request("GET", "/corrections", { query: perimetreQuery(f) }),
+    teletravail: (f) => request("GET", "/telework", { query: perimetreQuery(f) }),
+  },
+  validations: {
+    approuverAbsence: (id) => request("POST", `/absences/${id}/approve`),
+    refuserAbsence: (id, motif) => request("POST", `/absences/${id}/reject`, { body: { reason: motif } }),
+    approuverCorrection: (id, note) => request("POST", `/corrections/${id}/approve`, { body: { note } }),
+    refuserCorrection: (id, motif) => request("POST", `/corrections/${id}/reject`, { body: { note: motif } }),
+    classerAnomalie: (id, commentaire) => request("POST", `/anomalies/${id}/resolve`, { body: { note: commentaire } }),
+    approuverTeletravail: (id) => request("POST", `/telework/${id}/validate`),
+    refuserTeletravail: (id, motif) => request("POST", `/telework/${id}/reject`, { body: { reason: motif } }),
   },
 };
 
 /** Paramètres communs des routes « d'un périmètre » (scope déduit du filtre fourni) */
 function perimetreQuery(f: FiltresPerimetre) {
   return {
-    scope: f.teamId ? "TEAM" : f.departmentId ? "DEPARTMENT" : "ALL",
+    scope: f.scope ?? (f.teamId ? "TEAM" : f.departmentId ? "DEPARTMENT" : "ALL"),
     team_id: f.teamId,
     department_id: f.departmentId,
     date_from: f.from,

@@ -2,20 +2,22 @@ from collections import defaultdict
 from datetime import date, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
     Principal,
+    Scope,
     family_scope,
     get_principal,
     require_codes,
+    require_scope,
     scope_user_ids,
 )
-from app.core.errors import Conflict, Forbidden, NotFound, ValidationApiError
+from app.core.errors import Conflict, Forbidden, InvalidState, NotFound, ValidationApiError
 from app.db.session import commit, execute, fetch_all, fetch_one, get_db, scalar
-from app.schemas.common import CamelModel
+from app.schemas.common import CamelModel, page_meta
 from app.schemas.planning import (
     MyScheduleOut,
     PlanningDayListOut,
@@ -24,6 +26,7 @@ from app.schemas.planning import (
     TeamPlanningListOut,
     TeleworkListOut,
     TeleworkOut,
+    TeleworkPageOut,
     WorkScheduleListOut,
     WorkScheduleOut,
 )
@@ -50,8 +53,12 @@ WHERE h.is_deleted = FALSE
 
 TELEWORK_SELECT = """
 SELECT tp.id, tp.user_id, tp.iso_weekday, tp.start_date, tp.end_date,
-       tp.validated_by, tp.validated_at
+       tp.status, tp.validated_by, tp.validated_at,
+       tp.decided_by, tp.decided_at, tp.decision_reason,
+       u.first_name AS user_first_name, u.last_name AS user_last_name, u.email AS user_email,
+       u.matricule AS user_matricule, u.status AS user_status, u.is_active AS user_is_active
 FROM telework_plan tp
+JOIN "user" u ON u.id = tp.user_id AND u.is_deleted = FALSE
 WHERE tp.is_deleted = FALSE
 """
 
@@ -117,6 +124,33 @@ class TeleworkIn(CamelModel):
     iso_weekday: int
     start_date: date
     end_date: date | None = None
+
+
+class TeleworkRejectIn(CamelModel):
+    reason: str | None = None
+
+
+def telework_row(row: dict) -> dict:
+    result = dict(row)
+    result["user"] = {
+        "id": result["user_id"],
+        "first_name": result.pop("user_first_name"),
+        "last_name": result.pop("user_last_name"),
+        "email": result.pop("user_email"),
+        "matricule": result.pop("user_matricule"),
+        "status": result.pop("user_status"),
+        "is_active": result.pop("user_is_active"),
+    }
+    return result
+
+
+def _assert_telework_in_scope(db: Session, principal: Principal, plan: dict) -> None:
+    scope = family_scope(principal, "TELEWORK_VALIDATE")
+    if principal.has("SCHEDULE_MANAGE"):
+        return
+    allowed = scope_user_ids(db, principal, scope) if scope else {principal.user_id}
+    if allowed is not None and str(plan["user_id"]) not in allowed:
+        raise Forbidden("Plan de télétravail hors de votre périmètre")
 
 
 def get_schedule_or_404(db: Session, schedule_id: str) -> dict:
@@ -248,9 +282,15 @@ def assign_schedule(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("SCHEDULE_MANAGE")),
 ):
-    user = fetch_one(db, 'SELECT id FROM "user" WHERE id = :id AND is_deleted = FALSE', {"id": str(user_id)})
+    user = fetch_one(
+        db,
+        'SELECT id, anonymized_at FROM "user" WHERE id = :id AND is_deleted = FALSE',
+        {"id": str(user_id)},
+    )
     if user is None:
         raise NotFound("Compte introuvable")
+    if user["anonymized_at"] is not None:
+        raise InvalidState("Ce compte anonymisé ne peut plus se voir affecter un régime")
     get_schedule_or_404(db, str(payload.work_schedule_id))
     execute(
         db,
@@ -416,14 +456,21 @@ def exclude_holiday(
 
 @router.get("/me/telework", response_model=TeleworkListOut)
 def my_telework(
+    status: str | None = None,
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_codes("TELEWORK_READ_OWN")),
 ):
+    params = {"user_id": principal.user_id}
+    clause = " AND tp.user_id = :user_id"
+    if status:
+        clause += " AND tp.status = :status"
+        params["status"] = status
     rows = fetch_all(
-        db, TELEWORK_SELECT + " AND tp.user_id = :user_id ORDER BY tp.start_date DESC",
-        {"user_id": principal.user_id},
+        db,
+        TELEWORK_SELECT + clause + " ORDER BY tp.start_date DESC",
+        params,
     )
-    return {"data": rows}
+    return {"data": [telework_row(row) for row in rows]}
 
 
 @router.post("/me/telework", response_model=TeleworkOut, status_code=201)
@@ -434,6 +481,11 @@ def request_telework(
 ):
     if payload.iso_weekday < 1 or payload.iso_weekday > 7:
         raise ValidationApiError("Jour invalide", details=[{"field": "isoWeekday", "message": "1 à 7"}])
+    if payload.end_date is not None and payload.end_date < payload.start_date:
+        raise ValidationApiError(
+            "Plage de dates invalide",
+            details=[{"field": "endDate", "message": "doit être après startDate"}],
+        )
     row = fetch_one(
         db,
         """INSERT INTO telework_plan (user_id, iso_weekday, start_date, end_date)
@@ -447,37 +499,137 @@ def request_telework(
         },
     )
     commit(db)
-    return fetch_one(db, TELEWORK_SELECT + " AND tp.id = :id", {"id": row["id"]})
+    return telework_row(fetch_one(db, TELEWORK_SELECT + " AND tp.id = :id", {"id": row["id"]}))
+
+
+@router.get("/telework", response_model=TeleworkPageOut)
+def list_telework(
+    scope: Scope = Query(...),
+    status: str | None = None,
+    team_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_scope("TELEWORK_VALIDATE")),
+):
+    if status and status not in ("EN_ATTENTE", "APPROUVEE", "REFUSEE"):
+        raise ValidationApiError(
+            "Statut invalide",
+            details=[{"field": "status", "message": "EN_ATTENTE, APPROUVEE ou REFUSEE"}],
+        )
+    allowed = scope_user_ids(db, principal, scope)
+    params: dict = {}
+    clauses = ["TRUE"]
+    if allowed is not None:
+        if not allowed:
+            clauses.append("FALSE")
+        else:
+            clauses.append("tp.user_id = ANY(:allowed_users)")
+            params["allowed_users"] = list(allowed)
+    if status:
+        clauses.append("tp.status = :status")
+        params["status"] = status
+    if team_id:
+        clauses.append(
+            """EXISTS (SELECT 1 FROM user_assignment ua
+                       WHERE ua.user_id = tp.user_id AND ua.team_id = :team_id
+                         AND ua.end_date IS NULL AND ua.is_deleted = FALSE)"""
+        )
+        params["team_id"] = str(team_id)
+    if date_from:
+        clauses.append("COALESCE(tp.end_date, 'infinity'::date) >= :date_from")
+        params["date_from"] = date_from
+    if date_to:
+        clauses.append("tp.start_date <= :date_to")
+        params["date_to"] = date_to
+    where = " AND ".join(clauses)
+    total = scalar(db, f"SELECT count(*) FROM ({TELEWORK_SELECT} AND {where}) sub", params) or 0
+    params.update({"limit": page_size, "offset": (page - 1) * page_size})
+    rows = fetch_all(
+        db,
+        f"{TELEWORK_SELECT} AND {where} ORDER BY tp.start_date DESC LIMIT :limit OFFSET :offset",
+        params,
+    )
+    return {"data": [telework_row(row) for row in rows], "meta": page_meta(page, page_size, total)}
 
 
 @router.post("/telework/{plan_id}/validate", response_model=TeleworkOut)
 def validate_telework(
     plan_id: UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_codes("TELEWORK_VALIDATE_TEAM", "SCHEDULE_MANAGE")),
+    principal: Principal = Depends(
+        require_codes(
+            "TELEWORK_VALIDATE_TEAM",
+            "TELEWORK_VALIDATE_DEPT",
+            "TELEWORK_VALIDATE_ALL",
+            "SCHEDULE_MANAGE",
+        )
+    ),
 ):
     plan = fetch_one(
         db,
-        "SELECT id, user_id, validated_at FROM telework_plan WHERE id = :id AND is_deleted = FALSE",
+        "SELECT id, user_id, status FROM telework_plan WHERE id = :id AND is_deleted = FALSE",
         {"id": str(plan_id)},
     )
     if plan is None:
         raise NotFound("Plan de télétravail introuvable")
-    scope = family_scope(principal, "TELEWORK_VALIDATE")
-    if scope is None:
-        scope = None
-    if not principal.has("SCHEDULE_MANAGE"):
-        allowed = scope_user_ids(db, principal, scope) if scope else {principal.user_id}
-        if allowed is not None and str(plan["user_id"]) not in allowed:
-            raise Forbidden("Plan hors de votre périmètre")
-    execute(
+    _assert_telework_in_scope(db, principal, plan)
+    updated = execute(
         db,
-        """UPDATE telework_plan SET validated_by = :validator, validated_at = now(), updated_at = now()
-           WHERE id = :id""",
+        """UPDATE telework_plan
+           SET status = 'APPROUVEE', validated_by = :validator, validated_at = now(),
+               decided_by = :validator, decided_at = now(), updated_at = now()
+           WHERE id = :id AND status = 'EN_ATTENTE'""",
         {"validator": principal.user_id, "id": str(plan_id)},
-    )
+    ).rowcount
+    if not updated:
+        db.rollback()
+        raise InvalidState("Ce plan de télétravail a déjà été traité")
     commit(db)
-    return fetch_one(db, TELEWORK_SELECT + " AND tp.id = :id", {"id": str(plan_id)})
+    return telework_row(fetch_one(db, TELEWORK_SELECT + " AND tp.id = :id", {"id": str(plan_id)}))
+
+
+@router.post("/telework/{plan_id}/reject", response_model=TeleworkOut)
+def reject_telework(
+    plan_id: UUID,
+    payload: TeleworkRejectIn | None = None,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(
+        require_codes(
+            "TELEWORK_VALIDATE_TEAM",
+            "TELEWORK_VALIDATE_DEPT",
+            "TELEWORK_VALIDATE_ALL",
+            "SCHEDULE_MANAGE",
+        )
+    ),
+):
+    plan = fetch_one(
+        db,
+        "SELECT id, user_id, status FROM telework_plan WHERE id = :id AND is_deleted = FALSE",
+        {"id": str(plan_id)},
+    )
+    if plan is None:
+        raise NotFound("Plan de télétravail introuvable")
+    _assert_telework_in_scope(db, principal, plan)
+    updated = execute(
+        db,
+        """UPDATE telework_plan
+           SET status = 'REFUSEE', decision_reason = :reason,
+               decided_by = :validator, decided_at = now(), updated_at = now()
+           WHERE id = :id AND status = 'EN_ATTENTE'""",
+        {
+            "validator": principal.user_id,
+            "reason": payload.reason if payload else None,
+            "id": str(plan_id),
+        },
+    ).rowcount
+    if not updated:
+        db.rollback()
+        raise InvalidState("Ce plan de télétravail a déjà été traité")
+    commit(db)
+    return telework_row(fetch_one(db, TELEWORK_SELECT + " AND tp.id = :id", {"id": str(plan_id)}))
 
 
 def _build_planning(db: Session, user_ids: list[str], start: date, end: date, organisation: dict) -> dict[str, list[dict]]:
@@ -505,12 +657,25 @@ def _build_planning(db: Session, user_ids: list[str], start: date, end: date, or
     )
     telework = fetch_all(
         db,
-        """SELECT user_id, iso_weekday FROM telework_plan
+        """SELECT user_id, iso_weekday, start_date, end_date FROM telework_plan
            WHERE user_id = ANY(:user_ids) AND validated_at IS NOT NULL AND is_deleted = FALSE
              AND start_date <= :end AND (end_date IS NULL OR end_date >= :start)""",
         params,
     )
-    remote_map = {(str(row["user_id"]), row["iso_weekday"]) for row in telework}
+    # Un plan couvre son jour de la semaine entre ses dates de début et de fin : un jour ponctuel
+    # (start_date = end_date) ne doit pas s'appliquer aux autres semaines (même règle que fn_expected_work_mode)
+    remote_plans: dict[tuple[str, int], list[tuple[date, date | None]]] = {}
+    for row in telework:
+        remote_plans.setdefault((str(row["user_id"]), row["iso_weekday"]), []).append(
+            (row["start_date"], row["end_date"])
+        )
+
+    def is_remote(user_id: str, day: date) -> bool:
+        return any(
+            debut <= day and (fin is None or day <= fin)
+            for debut, fin in remote_plans.get((user_id, day.isoweekday()), [])
+        )
+
     sessions = fetch_all(
         db,
         SESSION_SELECT + " AND s.user_id = ANY(:user_ids) AND s.work_date BETWEEN :start AND :end",
@@ -550,7 +715,7 @@ def _build_planning(db: Session, user_ids: list[str], start: date, end: date, or
             payload.append(
                 {
                     "date": day,
-                    "work_mode": "REMOTE" if (user_id, day.isoweekday()) in remote_map else "BUREAU",
+                    "work_mode": "REMOTE" if is_remote(user_id, day) else "BUREAU",
                     "holiday": holiday_map.get(day),
                     "absence": absence_label,
                     "sessions": sessions_map.get((user_id, day), []),

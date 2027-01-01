@@ -105,6 +105,50 @@ describe("gestion des comptes factice", () => {
     await api.users.activate(omar);
     expect((await api.users.get(omar)).isActive).toBe(true);
   });
+
+  it("anonymise un compte désactivé, et seulement lui (TM-68)", async () => {
+    const omar = "55555555-5555-5555-5555-555555555509";
+    // Le manager n'a pas ce droit, la RH oui
+    await connecter("karim.benali@trinity-market.example");
+    await api.users.deactivate(omar);
+    await expect(api.users.anonymize(omar)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await connecter("claire.fontaine@trinity-market.example");
+    const lea = "55555555-5555-5555-5555-555555555506";
+    await expect(api.users.anonymize(lea)).rejects.toMatchObject({ code: "INVALID_STATE" }); // encore actif
+    const anonyme = await api.users.anonymize(omar);
+    expect(anonyme).toMatchObject({ firstName: "Ancien", lastName: "salarié", isAnonymized: true, profileCodes: [] });
+    expect(anonyme.email).not.toContain("omar");
+    expect(anonyme.matricule).toMatch(/^ANON-/);
+    // Irréversible : ni réactivation ni seconde anonymisation
+    await expect(api.users.activate(omar)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    await expect(api.users.anonymize(omar)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
+});
+
+describe("télétravail ponctuel factice (TM-101, TM-127)", () => {
+  const connecter = (email: string) => api.auth.login({ email, password: "demo" });
+
+  it("le manager voit, refuse puis l'employé voit le motif", async () => {
+    const demande = await api.telework.requestDay("2027-01-12");
+    await connecter("karim.benali@trinity-market.example");
+    const enAttente = await api.perimetre.teletravail({ scope: "TEAM", status: "EN_ATTENTE" });
+    expect(enAttente.data.map((t) => t.id)).toContain(demande.id);
+    await expect(api.validations.refuserTeletravail(demande.id, " ")).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    const refuse = await api.validations.refuserTeletravail(demande.id, "Réunion d'équipe");
+    expect(refuse).toMatchObject({ status: "REFUSEE", decisionReason: "Réunion d'équipe", validatedAt: null });
+    await expect(api.validations.approuverTeletravail(demande.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
+
+  it("une validation n'ajoute que le jour demandé au planning", async () => {
+    const demande = await api.telework.requestDay("2027-01-12");
+    await connecter("karim.benali@trinity-market.example");
+    await api.validations.approuverTeletravail(demande.id);
+    await connecter(LEA);
+    const jours = (await api.planning.mine({ from: "2027-01-11", to: "2027-01-24" })).data;
+    const mardis = jours.filter((j) => j.date === "2027-01-12" || j.date === "2027-01-19");
+    expect(mardis.map((j) => j.workMode)).toEqual(["REMOTE", "BUREAU"]);
+  });
 });
 
 describe("gestion des équipes factice", () => {

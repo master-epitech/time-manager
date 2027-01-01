@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import PlainSerializer
 
 from app.schemas.clocking import ClockSessionOut
-from app.schemas.common import CamelModel, UtcDateTime
+from app.schemas.common import CamelModel, PageMeta, UtcDateTime
 from app.schemas.users import UserBrief
 
 TimeStr = Annotated[time, PlainSerializer(lambda v: v.strftime("%H:%M"), return_type=str)]
@@ -38,11 +38,16 @@ class PublicHolidayOut(CamelModel):
 class TeleworkOut(CamelModel):
     id: UUID
     user_id: UUID
+    user: UserBrief
     iso_weekday: int
     start_date: date
     end_date: date | None = None
+    status: str
     validated_by: UUID | None = None
     validated_at: UtcDateTime | None = None
+    decided_by: UUID | None = None
+    decided_at: UtcDateTime | None = None
+    decision_reason: str | None = None
 
 
 class WorkScheduleListOut(CamelModel):
@@ -55,6 +60,11 @@ class PublicHolidayListOut(CamelModel):
 
 class TeleworkListOut(CamelModel):
     data: list[TeleworkOut]
+
+
+class TeleworkPageOut(CamelModel):
+    data: list[TeleworkOut]
+    meta: PageMeta
 
 
 class MyScheduleOut(CamelModel):

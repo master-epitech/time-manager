@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { LoginForm } from "./LoginForm";
 import styles from "./page.module.css";
 
@@ -19,7 +20,10 @@ export default function ConnexionPage() {
         <h1 className={styles.titre}>Connexion</h1>
         <p className={styles.sousTitre}>Votre compte est créé par votre manager.</p>
 
-        <LoginForm />
+        {/* Suspense : le formulaire lit l'URL (retour de Microsoft) */}
+        <Suspense>
+          <LoginForm />
+        </Suspense>
 
         <p className={styles.mention}>Pas d&apos;inscription publique · Données traitées conformément au RGPD</p>
       </div>

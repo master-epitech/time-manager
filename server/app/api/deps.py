@@ -59,6 +59,8 @@ SCOPE_CODES: dict[str, dict[str, str]] = {
     },
     "TELEWORK_VALIDATE": {
         "TEAM": "TELEWORK_VALIDATE_TEAM",
+        "DEPARTMENT": "TELEWORK_VALIDATE_DEPT",
+        "ALL": "TELEWORK_VALIDATE_ALL",
     },
     "KPI_READ": {
         "SELF": "KPI_READ_SELF",
@@ -72,6 +74,7 @@ SCOPE_CODES: dict[str, dict[str, str]] = {
 USER_OUT_SELECT = """
 SELECT u.id, u.first_name, u.last_name, u.email, u.matricule, u.status, u.is_active,
        u.phone, u.contract_type, u.hire_date, u.departure_date,
+       u.anonymized_at, (u.anonymized_at IS NOT NULL) AS is_anonymized,
        ua.job_title, ua.department_id, d.name AS department_name,
        ua.team_id, t.name AS team_name,
        COALESCE((

@@ -48,7 +48,26 @@ export type ApiErrorBody = {
 
 /* ---------- Authentification ---------- */
 export type LoginRequest = { email: string; password: string };
-export type LoginResponse = { accessToken: string; tokenType: "Bearer"; expiresIn: number };
+export type LoginResponse = {
+  accessToken: string;
+  /** Jeton de rafraîchissement, à usage unique (POST /auth/refresh) */
+  refreshToken?: string | null;
+  tokenType: "Bearer";
+  expiresIn: number;
+};
+
+/** Paramètres publics de la connexion Microsoft (GET /auth/microsoft/config) */
+export type MicrosoftConfig = {
+  clientId: string;
+  tenantId: string;
+  redirectUri: string;
+  scopes: string[];
+  emailDomain?: string | null;
+  authorizationEndpoint: string;
+};
+
+/** Code renvoyé par Microsoft après connexion, échangé par le back (flux code + PKCE) */
+export type MicrosoftCode = { code: string; redirectUri: string; state?: string; codeVerifier: string };
 
 /* ---------- Comptes, profils, organisation ---------- */
 /** Version courte d'un utilisateur, imbriquée dans la plupart des réponses */
@@ -75,6 +94,8 @@ export type User = UserSummary & {
   profileCodes: ProfileCode[];
   authProvider: AuthProvider;
   invitationStatus: InvitationStatus;
+  /** Compte anonymisé à la fin de la durée de conservation (TM-68) : plus aucune donnée identifiante */
+  isAnonymized?: boolean;
 };
 
 export type Organisation = {
@@ -170,6 +191,46 @@ export type WorkSession = {
   minutes: number;
   status: SessionStatus;
   workMode: WorkMode;
+};
+
+/* ---------- Planning ---------- */
+/** Un jour du planning (GET /me/planning) : lieu prévu, férié, absence validée et sessions pointées */
+export type PlanningDay = {
+  date: IsoDate;
+  /** Lieu prévu : télétravail si un jour de télétravail validé tombe ce jour-là */
+  workMode: WorkMode;
+  /** Libellé du jour férié, sinon null */
+  holiday?: string | null;
+  /** Libellé de l'absence validée, sinon null */
+  absence?: string | null;
+  sessions: WorkSession[];
+};
+
+/** Planning d'un membre de l'équipe (GET /teams/:id/planning) */
+export type TeamPlanningRow = { user: UserSummary; days: PlanningDay[] };
+
+/**
+ * Jour de télétravail (GET /me/telework) : un jour de la semaine sur une période.
+ * Demande ponctuelle : startDate = endDate. En attente tant que validatedAt est vide.
+ */
+export type TeleworkPlan = {
+  id: Uuid;
+  userId: Uuid;
+  /** Demandeur (listes du manager) */
+  user?: UserSummary;
+  /** 1 = lundi … 7 = dimanche */
+  isoWeekday: number;
+  startDate: IsoDate;
+  /** Vide : sans fin (télétravail régulier) */
+  endDate?: IsoDate | null;
+  validatedBy?: Uuid | null;
+  validatedAt?: IsoDateTime | null;
+  /** Statut de la demande (TM-127) ; absent sur un ancien back : déduit de validatedAt */
+  status?: RequestStatus;
+  decidedBy?: Uuid | null;
+  decidedAt?: IsoDateTime | null;
+  /** Motif du refus */
+  decisionReason?: string | null;
 };
 
 /* ---------- Absences et soldes ---------- */

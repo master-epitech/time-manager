@@ -180,3 +180,25 @@
   color: var(--anomalie-texte);
   font-weight: 600;
 }
+
+/* Confirmation d'anonymisation (TM-68) : action définitive, bordure corail */
+.anonymisation {
+  margin-bottom: var(--espace-4);
+  border-color: var(--anomalie);
+}
+.anonymisation p {
+  margin: 0 0 var(--espace-3);
+}
+.case {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  min-height: var(--cible-min);
+  margin-bottom: var(--espace-3);
+  font-weight: 600;
+}
+.case input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--anomalie);
+}

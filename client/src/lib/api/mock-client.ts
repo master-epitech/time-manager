@@ -2,7 +2,21 @@ import * as mocks from "@/mocks";
 import { ApiError, messageFor } from "./errors";
 import type { ApiClient } from "./client";
 import { clearToken, getToken, setToken } from "./session";
-import type { ClockEvent, Kpis, MeContext, Team, User, WorkSession } from "./types";
+import { ajouterJours, jourSemaineIso, joursOuvres } from "@/lib/temps";
+import type {
+  Absence,
+  Anomaly,
+  ClockEvent,
+  CorrectionRequest,
+  Kpis,
+  MeContext,
+  PlanningDay,
+  RequestStatus,
+  TeleworkPlan,
+  Team,
+  User,
+  WorkSession,
+} from "./types";
 
 /**
  * Implémentation factice du client API (mode NEXT_PUBLIC_API_MOCK=true).
@@ -28,6 +42,11 @@ const COMPTES: Record<string, MeContext> = {
 let sessions: WorkSession[] = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
 let utilisateurs: User[] = mocks.UTILISATEURS.map((u) => ({ ...u }));
 let equipesBrutes: Team[] = mocks.EQUIPES.map((e) => ({ ...e }));
+/* Demandes modifiables pendant la session de démo (création, annulation, validation) */
+let absences: Absence[] = mocks.ABSENCES.map((a) => ({ ...a }));
+let teletravail: TeleworkPlan[] = mocks.TELETRAVAIL.map((t) => ({ ...t }));
+let corrections: CorrectionRequest[] = mocks.CORRECTIONS.map((c) => ({ ...c }));
+let anomalies: Anomaly[] = mocks.ANOMALIES.map((a) => ({ ...a }));
 
 function erreur(status: number, code: string, details?: unknown): ApiError {
   return new ApiError(status, code, messageFor(code), details);
@@ -120,6 +139,27 @@ function prochainMatricule(): string {
 const sansAccents = (texte: string) => texte.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const duMoi = <T extends { userId: string }>(items: T[], userId: string) => items.filter((i) => i.userId === userId);
 
+/** Même construction que le back : férié, absence validée, télétravail validé, sessions du jour */
+function planningDe(userId: string, from: string, to: string): PlanningDay[] {
+  const plans = duMoi(teletravail, userId).filter((t) => t.validatedAt);
+  const validees = duMoi(absences, userId).filter((a) => a.status === "APPROUVEE");
+  const jours: PlanningDay[] = [];
+  for (let jour = from; jour <= to; jour = ajouterJours(jour, 1)) {
+    const enTeletravail = plans.some(
+      (t) => t.isoWeekday === jourSemaineIso(jour) && t.startDate <= jour && (!t.endDate || jour <= t.endDate),
+    );
+    jours.push({
+      date: jour,
+      workMode: enTeletravail ? "REMOTE" : "BUREAU",
+      holiday: mocks.JOURS_FERIES[jour] ?? null,
+      absence: validees.find((a) => a.startDate <= jour && jour <= a.endDate)?.typeLabel ?? null,
+      sessions: duMoi(sessions, userId).filter((s) => s.workDate === jour),
+    });
+  }
+  return jours;
+}
+
+
 export const mockClient: ApiClient = {
   auth: {
     async login({ email, password }) {
@@ -153,6 +193,13 @@ export const mockClient: ApiClient = {
       }
       motsDePasse.set(user.id, nouveau);
     },
+    async microsoftConfig() {
+      return null; // pas de connexion Microsoft avec les données factices
+    },
+    async microsoftLogin() {
+      throw erreur(403, "AUTH_MICROSOFT_NOT_LINKED");
+    },
+    async microsoftLink() {},
   },
 
   clock: {
@@ -207,10 +254,39 @@ export const mockClient: ApiClient = {
     },
   },
 
+  planning: {
+    async mine({ from, to }) {
+      await attendre();
+      return liste(planningDe(utilisateurConnecte().user.id, from, to));
+    },
+  },
+
+  telework: {
+    async mine() {
+      await attendre();
+      return liste(duMoi(teletravail, utilisateurConnecte().user.id));
+    },
+    async requestDay(jour) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const demande: TeleworkPlan = {
+        id: `tp-${Date.now()}`,
+        userId: user.id,
+        isoWeekday: jourSemaineIso(jour),
+        startDate: jour,
+        endDate: jour,
+        validatedBy: null,
+        validatedAt: null,
+      };
+      teletravail = [...teletravail, demande];
+      return demande;
+    },
+  },
+
   absences: {
     async mine() {
       await attendre();
-      return liste(duMoi(mocks.ABSENCES, utilisateurConnecte().user.id));
+      return liste(duMoi(absences, utilisateurConnecte().user.id));
     },
     async myBalances(period) {
       await attendre();
@@ -226,7 +302,15 @@ export const mockClient: ApiClient = {
       const { user } = utilisateurConnecte();
       const type = mocks.TYPES_ABSENCE.find((t) => t.id === absence.typeId);
       if (!type || absence.endDate < absence.startDate) throw erreur(400, "VALIDATION_ERROR");
-      return {
+      const chevauche = absences.some(
+        (a) =>
+          a.userId === user.id &&
+          a.status !== "REFUSEE" &&
+          a.startDate <= absence.endDate &&
+          a.endDate >= absence.startDate,
+      );
+      if (chevauche) throw erreur(409, "ABSENCE_OVERLAP");
+      const nouvelle: Absence = {
         id: crypto.randomUUID(),
         userId: user.id,
         typeId: type.id,
@@ -234,26 +318,46 @@ export const mockClient: ApiClient = {
         typeLabel: type.label,
         startDate: absence.startDate,
         endDate: absence.endDate,
+        user: resumeDe(user.id),
         reason: absence.reason ?? null,
         status: "EN_ATTENTE",
-        daysCount: 1 + Math.round((Date.parse(absence.endDate) - Date.parse(absence.startDate)) / 86_400_000),
+        daysCount: Math.max(1, joursOuvres(absence.startDate, absence.endDate)),
       };
+      absences = [...absences, nouvelle];
+      return nouvelle;
+    },
+    async cancel(absenceId) {
+      await attendre();
+      const { user } = utilisateurConnecte();
+      const absence = absences.find((a) => a.id === absenceId);
+      if (!absence) throw erreur(404, "NOT_FOUND");
+      if (absence.userId !== user.id) throw erreur(403, "FORBIDDEN");
+      if (absence.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+      absences = absences.filter((a) => a.id !== absenceId);
     },
   },
 
   anomalies: {
     async mine() {
       await attendre();
-      return liste(duMoi(mocks.ANOMALIES, utilisateurConnecte().user.id));
+      return liste(duMoi(anomalies, utilisateurConnecte().user.id));
     },
     async myCorrections() {
       await attendre();
-      return liste(duMoi(mocks.CORRECTIONS, utilisateurConnecte().user.id));
+      return liste(duMoi(corrections, utilisateurConnecte().user.id));
     },
     async requestCorrection(correction) {
       await attendre();
       const { user } = utilisateurConnecte();
-      return { id: crypto.randomUUID(), userId: user.id, ...correction, status: "EN_ATTENTE" };
+      const nouvelle: CorrectionRequest = {
+        id: crypto.randomUUID(),
+        userId: user.id,
+        user: resumeDe(user.id),
+        ...correction,
+        status: "EN_ATTENTE",
+      };
+      corrections = [...corrections, nouvelle];
+      return nouvelle;
     },
   },
 
@@ -385,11 +489,45 @@ export const mockClient: ApiClient = {
     },
     async activate(id) {
       await attendre();
-      remplacer({ ...compteGere(id), isActive: true, status: "ACTIF", departureDate: null });
+      const compte = compteGere(id);
+      if (compte.isAnonymized) throw erreur(409, "INVALID_STATE");
+      remplacer({ ...compte, isActive: true, status: "ACTIF", departureDate: null });
+    },
+    /** Même règle que le back (TM-128) : RH ou admin, compte déjà désactivé, irréversible */
+    async anonymize(id) {
+      await attendre();
+      verifierGestionComplete();
+      const compte = compteGere(id);
+      if (compte.isActive || compte.isAnonymized) throw erreur(409, "INVALID_STATE");
+      const code = compte.id.replace(/-/g, "").slice(-8).toUpperCase();
+      const anonyme: User = {
+        ...compte,
+        firstName: "Ancien",
+        lastName: "salarié",
+        email: `anonyme-${code.toLowerCase()}@invalid`,
+        matricule: `ANON-${code}`,
+        phone: null,
+        jobTitle: null,
+        teamId: null,
+        teamName: null,
+        departmentId: null,
+        departmentName: null,
+        profileCodes: [],
+        status: "SORTI",
+        isAnonymized: true,
+      };
+      remplacer(anonyme);
+      return anonyme;
     },
   },
 
   teams: {
+    async planning(id, { from, to }) {
+      await attendre();
+      membresDuPerimetre(id); // 403 hors de mes équipes
+      const membres = utilisateurs.filter((u) => u.teamId === id && u.isActive);
+      return liste(membres.map((u) => ({ user: mocks.resume(u), days: planningDe(u.id, from, to) })));
+    },
     async list(departmentId) {
       await attendre();
       utilisateurConnecte();
@@ -502,7 +640,7 @@ export const mockClient: ApiClient = {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
       // Une absence est retenue si elle chevauche la période demandée
-      const resultats = mocks.ABSENCES.filter(
+      const resultats = absences.filter(
         (a) =>
           membres.has(a.userId) &&
           (!f.status || a.status === f.status) &&
@@ -511,16 +649,117 @@ export const mockClient: ApiClient = {
       );
       return paginer(resultats, f.page, f.pageSize);
     },
+    async teletravail(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      const resultats = teletravail
+        .filter((t) => membres.has(t.userId) && (!f.status || statutDe(t) === f.status))
+        .map((t) => ({ ...t, status: statutDe(t), user: mocks.resume(utilisateurs.find((u) => u.id === t.userId)!) }));
+      return paginer(resultats, f.page, f.pageSize);
+    },
     async anomalies(f) {
       await attendre();
       const membres = membresDuPerimetre(f.teamId);
-      const resultats = mocks.ANOMALIES.filter(
+      const resultats = anomalies.filter(
         (a) => membres.has(a.userId) && (!f.status || a.status === f.status) && dansPeriode(a.anomalyDate, f),
       );
       return paginer(resultats, f.page, f.pageSize);
     },
+    async corrections(f) {
+      await attendre();
+      const membres = membresDuPerimetre(f.teamId);
+      return paginer(
+        corrections.filter((c) => membres.has(c.userId) && (!f.status || c.status === f.status)),
+        f.page,
+        f.pageSize,
+      );
+    },
+  },
+
+  validations: {
+    async approuverAbsence(id) {
+      return decider(absences, id, "APPROUVEE", (liste) => (absences = liste));
+    },
+    async refuserAbsence(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(absences, id, "REFUSEE", (liste) => (absences = liste));
+    },
+    async approuverCorrection(id) {
+      return decider(corrections, id, "APPROUVEE", (liste) => (corrections = liste));
+    },
+    async refuserCorrection(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return decider(corrections, id, "REFUSEE", (liste) => (corrections = liste));
+    },
+    async classerAnomalie(id, commentaire) {
+      await attendre();
+      if (!commentaire.trim()) throw erreur(400, "VALIDATION_ERROR");
+      const anomalie = anomalies.find((a) => a.id === id);
+      if (!anomalie) throw erreur(404, "NOT_FOUND");
+      if (!membresDuPerimetre().has(anomalie.userId)) throw erreur(403, "FORBIDDEN");
+      const classee: Anomaly = { ...anomalie, status: "RESOLUE", detail: commentaire };
+      anomalies = anomalies.map((a) => (a.id === id ? classee : a));
+      return classee;
+    },
+    async approuverTeletravail(id) {
+      return deciderTeletravail(id, "APPROUVEE");
+    },
+    async refuserTeletravail(id, motif) {
+      if (!motif.trim()) throw erreur(400, "VALIDATION_ERROR");
+      return deciderTeletravail(id, "REFUSEE", motif);
+    },
   },
 };
+
+/** Statut d'un jour de télétravail : celui du back, sinon déduit de la validation */
+function statutDe(t: TeleworkPlan): RequestStatus {
+  return t.status ?? (t.validatedAt ? "APPROUVEE" : "EN_ATTENTE");
+}
+
+/** Même règles que l'API (TM-127) : périmètre du manager, demande encore en attente */
+async function deciderTeletravail(id: string, statut: "APPROUVEE" | "REFUSEE", motif?: string): Promise<TeleworkPlan> {
+  await attendre();
+  const { user } = utilisateurConnecte();
+  const plan = teletravail.find((t) => t.id === id);
+  if (!plan) throw erreur(404, "NOT_FOUND");
+  if (!membresDuPerimetre().has(plan.userId)) throw erreur(403, "FORBIDDEN");
+  if (statutDe(plan) !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+  const maintenant = new Date().toISOString();
+  const decide: TeleworkPlan = {
+    ...plan,
+    status: statut,
+    decidedBy: user.id,
+    decidedAt: maintenant,
+    decisionReason: motif ?? null,
+    validatedBy: statut === "APPROUVEE" ? user.id : null,
+    validatedAt: statut === "APPROUVEE" ? maintenant : null,
+  };
+  teletravail = teletravail.map((t) => (t.id === id ? decide : t));
+  return decide;
+}
+
+/** Décision sur une demande : même règles que l'API (périmètre, demande encore en attente) */
+async function decider<T extends { id: string; userId: string; status: string }>(
+  liste: T[],
+  id: string,
+  statut: "APPROUVEE" | "REFUSEE",
+  enregistrer: (liste: T[]) => void,
+): Promise<T> {
+  await attendre();
+  const demande = liste.find((d) => d.id === id);
+  if (!demande) throw erreur(404, "NOT_FOUND");
+  if (!membresDuPerimetre().has(demande.userId)) throw erreur(403, "FORBIDDEN");
+  if (demande.status !== "EN_ATTENTE") throw erreur(409, "INVALID_STATE");
+  const decidee = { ...demande, status: statut };
+  enregistrer(liste.map((d) => (d.id === id ? decidee : d)));
+  return decidee;
+}
+
+/** Résumé d'un compte, joint aux demandes comme le fait l'API */
+function resumeDe(userId: string) {
+  const u = utilisateurs.find((x) => x.id === userId);
+  return u ? mocks.resume(u) : undefined;
+}
 
 /** Comptes du périmètre demandé, limités à ce que l'utilisateur connecté a le droit de voir */
 function membresDuPerimetre(teamId?: string): Set<string> {
@@ -551,6 +790,7 @@ export function resetMockData(): void {
   sessions = mocks.SESSIONS_EQUIPE.map((s) => ({ ...s }));
   utilisateurs = mocks.UTILISATEURS.map((u) => ({ ...u }));
   equipesBrutes = mocks.EQUIPES.map((e) => ({ ...e }));
+  teletravail = mocks.TELETRAVAIL.map((t) => ({ ...t }));
 }
 
 /** Heure d'arrivée au-delà de laquelle on compte un retard (planning 09:00 + 15 min de tolérance) */
@@ -603,8 +843,8 @@ function kpisEquipe(teamId: string, { from, to }: { from: string; to: string }):
     presenceRate: joursOuvres > 0 && membres.size > 0 ? Math.round((presences.size / (joursOuvres * membres.size)) * 1000) / 10 : null,
     lateCount: retards,
     overtimeMinutes: heuresSup,
-    absenceCount: mocks.ABSENCES.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
-    anomalyCount: mocks.ANOMALIES.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
+    absenceCount: absences.filter((a) => membres.has(a.userId) && a.status === "APPROUVEE" && a.startDate <= to && a.endDate >= from).length,
+    anomalyCount: anomalies.filter((a) => membres.has(a.userId) && a.status !== "RESOLUE" && a.anomalyDate >= from && a.anomalyDate <= to).length,
     // RGPD : pas de moyenne de groupe sous 3 personnes
     anonymized: membres.size < 3,
   };

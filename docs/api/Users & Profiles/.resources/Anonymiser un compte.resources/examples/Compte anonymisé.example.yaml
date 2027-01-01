@@ -1,0 +1,49 @@
+$kind: http-example
+request:
+  url: "{{base_url}}/users/:user_id/anonymize"
+  method: POST
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  pathVariables:
+    - key: user_id
+      value: 55555555-5555-5555-5555-555555555506
+      disabled: false
+      description: "(Required) "
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "id": "55555555-5555-5555-5555-555555555506",
+        "firstName": "Ancien",
+        "lastName": "salarié",
+        "email": "anonyme-1a2b3c4d@invalid",
+        "matricule": "ANON-1A2B3C4D",
+        "status": "SUSPENDU",
+        "isActive": false,
+        "phone": null,
+        "contractType": null,
+        "hireDate": null,
+        "departureDate": null,
+        "jobTitle": null,
+        "departmentId": null,
+        "departmentName": null,
+        "teamId": null,
+        "teamName": null,
+        "profileCodes": [],
+        "authProvider": "BOTH",
+        "invitationStatus": "NONE",
+        "isAnonymized": true
+      }
+order: 1000

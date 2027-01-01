@@ -1,0 +1,281 @@
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--espace-4);
+  margin-bottom: var(--espace-5);
+}
+.retour {
+  font-size: 14px;
+  color: var(--lilas);
+  text-decoration: none;
+}
+.retour:hover {
+  text-decoration: underline;
+}
+.titre {
+  margin: var(--espace-1) 0 0;
+  font-size: 26px;
+}
+.sousTitre {
+  margin: var(--espace-1) 0 0;
+  color: var(--gris);
+}
+.discret {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gris);
+  font-size: 14px;
+}
+
+/* Cinq indicateurs de la période */
+.indicateurs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--espace-4);
+  margin-bottom: var(--espace-5);
+}
+.tuile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  padding: var(--espace-4) var(--espace-5);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-l);
+  box-shadow: var(--ombre-carte);
+}
+.libelle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gris);
+}
+.valeur {
+  font-family: var(--police-mono);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.precision {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gris);
+}
+/* Anomalies ouvertes : teinte, icône et texte corail, jamais la couleur seule */
+.tuileAlerte {
+  background: var(--anomalie-teinte);
+  border-color: var(--anomalie);
+}
+.tuileAlerte .libelle,
+.tuileAlerte .valeur {
+  color: var(--anomalie-texte);
+}
+
+.milieu {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--espace-4);
+  margin-bottom: var(--espace-5);
+}
+@media (max-width: 1000px) {
+  .milieu {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Colonnes fines arrondies côté valeur, ligne de référence des heures dues */
+.graphique {
+  position: relative;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-end;
+  height: 180px;
+  margin-top: 24px;
+  border-bottom: 1px solid var(--bordure);
+}
+.ligneDue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px solid var(--gris);
+  opacity: 0.6;
+}
+.colonne {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+  min-width: 44px;
+}
+.barre {
+  position: relative;
+  width: 24px;
+  min-height: 2px;
+  background: var(--lilas);
+  border-radius: 4px 4px 0 0;
+}
+.valeurBarre {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--police-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--encre);
+}
+.axe {
+  display: flex;
+  justify-content: space-around;
+  margin-top: var(--espace-2);
+  font-size: 12px;
+  color: var(--gris);
+}
+.axe span {
+  min-width: 44px;
+  text-align: center;
+}
+
+.repartition {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bordure-ligne);
+}
+.partBureau {
+  background: var(--lilas);
+}
+.partTeletravail {
+  background: var(--teletravail);
+}
+.legendeRepartition {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--espace-2);
+  font-size: 14px;
+}
+.legendeRepartition > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pastille {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.pastilleBureau {
+  background: var(--lilas);
+}
+.pastilleTeletravail {
+  background: var(--teletravail);
+}
+.chiffres {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  margin: var(--espace-4) 0 0;
+  padding-top: var(--espace-3);
+  border-top: 1px solid var(--bordure-ligne);
+}
+.chiffres div {
+  display: flex;
+  justify-content: space-between;
+}
+.chiffres dd {
+  margin: 0;
+  font-family: var(--police-mono);
+  font-weight: 700;
+}
+
+/* Anomalies et demandes en cours : couleur ET libellé du domaine */
+.enCours {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.element {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--espace-3);
+  padding: var(--espace-3) var(--espace-4);
+  border-radius: var(--rayon-m);
+}
+.element a {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lilas);
+  text-decoration: none;
+}
+.element a:hover {
+  text-decoration: underline;
+}
+.elementAnomalie {
+  background: var(--anomalie-teinte);
+}
+.elementAnomalie strong {
+  color: var(--anomalie-texte);
+}
+.elementInfo {
+  background: var(--fond);
+}
+.elementConge {
+  background: var(--conges-teinte);
+}
+.elementConge strong {
+  color: var(--conges);
+}
+.elementCorrection {
+  background: var(--lilas-teinte-legere);
+}
+
+.cadreTableau {
+  overflow-x: auto;
+}
+.tableau {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tableau th,
+.tableau td {
+  padding: var(--espace-3);
+  text-align: left;
+  border-bottom: 1px solid var(--bordure-ligne);
+}
+.tableau thead th {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gris);
+}
+.tableau tbody th {
+  font-weight: 500;
+}
+.tableau tbody tr:last-child > * {
+  border-bottom: none;
+}
+.mono {
+  font-family: var(--police-mono);
+  font-size: 14px;
+}
+.incomplete {
+  color: var(--anomalie-texte);
+}

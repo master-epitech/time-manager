@@ -130,3 +130,16 @@
   color: var(--anomalie-texte);
   font-weight: 700;
 }
+
+/* Nom du membre : lien vers sa fiche (TM-79) */
+.lienFiche {
+  font-weight: 600;
+  color: var(--encre);
+  text-decoration: underline;
+  text-decoration-color: var(--bordure);
+  text-underline-offset: 3px;
+}
+.lienFiche:hover {
+  color: var(--lilas);
+  text-decoration-color: var(--lilas);
+}

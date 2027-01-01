@@ -25,6 +25,11 @@ psql -d time_manager -f server/db/trinity_market_db-4.sql
 Le script est idempotent (`CREATE ... IF NOT EXISTS`, `ON CONFLICT DO NOTHING`)
 et peut donc être rejoué sur une base existante.
 
+## Faire évoluer le schéma
+
+Le script ne joue que sur une base neuve. Toute évolution passe par une migration Alembic dans
+`server/alembic/versions/`, appliquée par `./start.sh` et à chaque déploiement (`alembic upgrade head`).
+
 ## Données de démonstration
 
 Le fichier contient un jeu de données de démo (organisation `TRINITY`,

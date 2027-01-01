@@ -46,6 +46,7 @@ response:
           "string"
         ],
         "authProvider": "PASSWORD",
-        "invitationStatus": "PENDING"
+        "invitationStatus": "PENDING",
+        "isAnonymized": false
       }
 order: 1000

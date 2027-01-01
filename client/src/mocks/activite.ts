@@ -15,6 +15,7 @@ import type {
   LeaveBalance,
   MeContext,
   NotificationList,
+  TeleworkPlan,
   User,
   WorkMode,
   WorkSession,
@@ -319,4 +320,47 @@ const NOTIFS: AppNotification[] = [
 export const NOTIFICATIONS_LEA: NotificationList = {
   data: NOTIFS,
   unreadCount: NOTIFS.filter((n) => !n.isRead).length,
+};
+
+/* ---------- Planning (TM-125) ---------- */
+/** Jours de télétravail : réguliers et validés (Léa le mercredi, Inès le mardi), et une demande ponctuelle en attente */
+export const TELETRAVAIL: TeleworkPlan[] = [
+  {
+    id: "tp000000-0000-0000-0000-000000000001",
+    userId: IDS.lea,
+    isoWeekday: 3,
+    startDate: "2026-09-01",
+    endDate: null,
+    validatedBy: IDS.karim,
+    validatedAt: "2026-08-28T09:00:00.000Z",
+  },
+  {
+    id: "tp000000-0000-0000-0000-000000000002",
+    userId: IDS.ines,
+    isoWeekday: 2,
+    startDate: "2026-09-01",
+    endDate: null,
+    validatedBy: IDS.karim,
+    validatedAt: "2026-08-28T09:05:00.000Z",
+  },
+  {
+    id: "tp000000-0000-0000-0000-000000000003",
+    userId: IDS.lea,
+    isoWeekday: 5,
+    startDate: "2027-01-08",
+    endDate: "2027-01-08",
+    validatedBy: null,
+    validatedAt: null,
+  },
+];
+
+/** Jours fériés nationaux de la période de démo */
+export const JOURS_FERIES: Record<string, string> = {
+  "2026-11-01": "Toussaint",
+  "2026-11-11": "Armistice 1918",
+  "2026-12-25": "Noël",
+  "2027-01-01": "Jour de l'an",
+  "2027-03-29": "Lundi de Pâques",
+  "2027-05-01": "Fête du travail",
+  "2027-05-08": "Victoire 1945",
 };

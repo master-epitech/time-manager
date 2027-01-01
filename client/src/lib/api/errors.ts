@@ -41,6 +41,21 @@ const MESSAGES: Record<string, string> = {
   CONFLICT: "Cette action entre en conflit avec des données existantes.",
   TEAM_NOT_EMPTY: "L'équipe a encore des membres : transférez-les avant de la désactiver.",
   TEAM_CODE_ALREADY_USED: "Une équipe utilise déjà ce code.",
+  UNAUTHENTICATED: "Votre session a expiré. Reconnectez-vous.",
+  SESSION_EXPIRED: "Votre session a expiré. Reconnectez-vous.",
+  INVALID_STATE: "Cette action n'est plus possible dans l'état actuel de l'élément.",
+  BUSINESS_RULE_VIOLATION: "Cette action n'est pas autorisée par les règles de gestion.",
+  SERVICE_UNAVAILABLE: "Le service est momentanément indisponible. Réessayez dans un instant.",
+  NO_ACTIVE_PROFILE: "Aucun profil actif n'est attribué à votre compte. Contactez les RH.",
+  ABSENCE_OVERLAP: "Cette absence chevauche une absence déjà déclarée.",
+  AUTH_MICROSOFT_NOT_LINKED:
+    "Ce compte Microsoft n'est pas encore lié à Time Manager. Connectez-vous une première fois avec votre email et votre mot de passe pour le lier.",
+  AUTH_MICROSOFT_TENANT_MISMATCH: "Ce compte Microsoft n'appartient pas à l'organisation.",
+  AUTH_MICROSOFT_INVALID_ISSUER: "La réponse de Microsoft n'a pas pu être vérifiée. Réessayez.",
+  AUTH_MICROSOFT_NO_ID_TOKEN: "La réponse de Microsoft n'a pas pu être vérifiée. Réessayez.",
+  AUTH_MICROSOFT_EXCHANGE_FAILED: "La connexion Microsoft a échoué ou a expiré. Réessayez.",
+  MICROSOFT_UNAVAILABLE: "La connexion Microsoft n'est pas disponible pour le moment.",
+  MICROSOFT_STATE_MISMATCH: "La connexion Microsoft a été interrompue. Recommencez depuis la page de connexion.",
   MEMBER_STILL_ACTIVE: "Un employé actif doit rester dans une équipe : transférez-le plutôt que de le retirer.",
 };
 
@@ -48,6 +63,8 @@ const MESSAGES: Record<string, string> = {
 const CODE_PAR_STATUT: Record<number, string> = {
   400: "VALIDATION_ERROR",
   401: "UNAUTHORIZED",
+  409: "CONFLICT",
+  503: "SERVICE_UNAVAILABLE",
   403: "FORBIDDEN",
   404: "NOT_FOUND",
   422: "VALIDATION_ERROR",

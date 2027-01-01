@@ -1,0 +1,54 @@
+$kind: http-example
+request:
+  url: "{{base_url}}/telework?scope=TEAM&status=EN_ATTENTE"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "data": [
+          {
+            "id": "ab000000-0000-0000-0000-000000000010",
+            "userId": "55555555-5555-5555-5555-555555555506",
+            "user": {
+              "id": "55555555-5555-5555-5555-555555555506",
+              "firstName": "Léa",
+              "lastName": "Dubois",
+              "email": "lea.dubois@trinity-market.example",
+              "matricule": "TM-2024-00584",
+              "status": "ACTIF",
+              "isActive": true
+            },
+            "isoWeekday": 1,
+            "startDate": "2027-01-04",
+            "endDate": "2027-01-04",
+            "status": "EN_ATTENTE",
+            "validatedBy": null,
+            "validatedAt": null,
+            "decidedBy": null,
+            "decidedAt": null,
+            "decisionReason": null
+          }
+        ],
+        "meta": {
+          "page": 1,
+          "pageSize": 20,
+          "total": 1,
+          "totalPages": 1
+        }
+      }
+order: 1000

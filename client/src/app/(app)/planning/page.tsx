@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { EcranAVenir, PageHeader } from "@/components/layout";
+import { MonPlanning } from "./MonPlanning";
 
 export const metadata: Metadata = { title: "Mon planning · Time Manager" };
 
+/** Calendrier du mois : bureau, télétravail, congés, jours fériés et sessions pointées (TM-125, maquette 11) */
 export default function PlanningPage() {
-  return (
-    <>
-      <PageHeader titre="Mon planning" sousTitre="Bureau, télétravail et congés du mois" />
-      <EcranAVenir maquette="11 · Mon planning" />
-    </>
-  );
+  return <MonPlanning />;
 }

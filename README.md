@@ -20,7 +20,7 @@ The start and stop scripts wrap docker compose: they create `.env` from `.env.ex
 if it is missing, build, wait until the database and Redis are ready, and print the URLs.
 
 ```
-./start.sh                 # development: hot reload, Postgres on 5432 and Redis on 6379
+./start.sh                 # development: hot reload, Postgres on 5432 and Redis on 6379 (DB_PORT, REDIS_PORT)
 ./start.sh prod            # production build
 ./start.sh images          # production from the images published on ghcr.io
 ./start.sh --logs          # follow the logs after starting (Ctrl+C leaves the app running)
@@ -30,6 +30,9 @@ if it is missing, build, wait until the database and Redis are ready, and print 
 ```
 
 On Windows, run them from Git Bash (installed with Git for Windows) or WSL.
+
+`./deploy-preprod.sh` redeploys the preprod server from `dev` and checks it answers
+(`--check` to only check, `--tag` to roll back); see `docs/deploiement.md`.
 
 The plain docker compose commands still work:
 
@@ -44,8 +47,8 @@ Next.js. The database is created on first start from `server/db/trinity_market_d
 (26 tables + demo data); `./stop.sh --reset` (or `docker compose down -v`) wipes it.
 
 `./start.sh` also starts the FastAPI service and, in development, sets the demo passwords
-(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front still
-uses mock data while `NEXT_PUBLIC_API_MOCK=true`.
+(accounts in `server/README.md`). API docs: http://localhost:8080/api/docs. The front calls the
+real API; set `NEXT_PUBLIC_API_MOCK=true` in `.env` to run it on mock data without the back.
 
 ## Versions and deployment
 
