@@ -1,3 +1,6 @@
+import pytest
+from sqlalchemy import text
+
 from tests.conftest import PASSWORD
 
 LEA = "lea.dubois@trinity-market.example"
@@ -24,6 +27,14 @@ def test_login_does_not_leak_account_existence(client):
     wrong = client.post("/v1/auth/login", json={"email": LEA, "password": "wrong"})
     assert unknown.status_code == wrong.status_code == 401
     assert unknown.json()["error"]["code"] == wrong.json()["error"]["code"]
+
+
+@pytest.mark.parametrize("password_hash", ["$argon2id$HASH_LEA", "HASH_LEA"])
+def test_login_rejects_unreadable_hash(client, db, password_hash):
+    db.execute(text('UPDATE "user" SET password_hash = :h WHERE email = :e'), {"h": password_hash, "e": LEA})
+    response = client.post("/v1/auth/login", json={"email": LEA, "password": PASSWORD})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_CREDENTIALS"
 
 
 def test_me_exposes_context_in_camel_case(client, as_employee):
