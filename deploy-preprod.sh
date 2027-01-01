@@ -89,7 +89,7 @@ case $mode in
     fi
     echo "Remise de $tag en préproduction sur $hote"
     ssh -i "$cle" -o BatchMode=yes -o StrictHostKeyChecking=yes "deploy@$hote" \
-      "bash '$dossier/deploy/deploy.sh' preprod '$tag'"
+      "bash '$dossier/deploy/deploy.sh' preprod '$tag' --rollback"
     verifier ;;
 
   deploiement)
