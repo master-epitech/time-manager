@@ -270,7 +270,21 @@ Les variables sont décrites dans `.env.example` ; le fichier `.env` n'est jamai
   vérifiés côté API (403 hors périmètre).
 - **Mots de passe** hachés (Argon2id) ; connexion Microsoft liée par l'identifiant Microsoft, jamais par l'email seul.
 - **RGPD** : aucune moyenne de groupe sous 3 personnes dans les indicateurs.
-- Images Docker sans droits administrateur, en-têtes de sécurité ajoutés par nginx.
+- Images Docker sans droits administrateur.
+- **En-têtes de sécurité** ajoutés par nginx en production (TM-113) : `Content-Security-Policy` (tout vient du
+  site, `frame-ancestors 'none'`, `object-src 'none'`, `connect-src` limité au site et à
+  `login.microsoftonline.com`), `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
+  `Permissions-Policy`. Compromis : `script-src` garde `'unsafe-inline'`, car les pages Next.js sont
+  pré-rendues au build et leurs scripts inline ne peuvent pas porter un nonce par requête ; le retirer
+  demanderait un rendu dynamique de toutes les pages. La documentation de l'API (`/api/docs`, `/api/redoc`) a sa
+  propre CSP, qui autorise `cdn.jsdelivr.net` (Swagger et ReDoc). `Strict-Transport-Security` arrive avec le HTTPS (TM-106).
+- **CORS** : en production, l'API refuse de démarrer si `CORS_ORIGINS` contient `*`, est vide ou vise
+  `localhost` ; seul le domaine réel est autorisé.
+- **CSRF** : risque faible, l'API n'utilise aucun cookie ; le jeton est envoyé dans l'en-tête
+  `Authorization`, qu'un autre site ne peut pas ajouter à une requête. Si un cookie de session
+  apparaissait un jour : `SameSite=Strict` et un jeton CSRF.
+- **Limite de débit** (nginx) sur la connexion, la connexion Microsoft et le changement de mot de passe :
+  30 requêtes par minute et par IP, rafale de 10, puis `429` ; en plus de la limite de l'API par email et par IP.
 
 ## 7. Intégration continue et livraison
 
