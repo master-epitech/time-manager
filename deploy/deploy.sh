@@ -4,6 +4,7 @@
 #
 #   deploy/deploy.sh preprod sha-1a2b3c4      préproduction : image du dernier commit de dev
 #   deploy/deploy.sh production 0.1.0         production : version publiée (fichier VERSION)
+#   deploy/deploy.sh production 0.1.0 --rollback   retour arrière : sans migration de la base
 #
 # Le .env du dossier (jamais versionné) contient la configuration du serveur : PROXY_PORT,
 # POSTGRES_PASSWORD, JWT_SECRET… Voir docs/deploiement.md.
@@ -11,12 +12,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if [ $# -ne 2 ]; then
-  echo "Usage : $0 <preprod|production> <tag>" >&2
+if [ $# -lt 2 ] || [ $# -gt 3 ] || [ "${3:---rollback}" != --rollback ]; then
+  echo "Usage : $0 <preprod|production> <tag> [--rollback]" >&2
   exit 1
 fi
 environnement=$1
 export TAG=$2
+rollback=${3:-}
 export IMAGE_PREFIX=${IMAGE_PREFIX:-ghcr.io/master-epitech}
 
 # Un projet docker compose par environnement : préprod et prod peuvent tourner sur la même machine
@@ -24,6 +26,11 @@ compose=(docker compose -p "time-manager-$environnement" -f docker-compose.yml -
 
 echo "Déploiement de $IMAGE_PREFIX/*:$TAG en $environnement"
 "${compose[@]}" pull
+# Migrations Alembic (TM-129) avant de remplacer l'API : si elles échouent, le déploiement s'arrête
+# et l'ancienne version reste en ligne. Une ancienne image ne connaît pas les migrations récentes.
+if [ -z "$rollback" ]; then
+  "${compose[@]}" run --rm -T api alembic upgrade head
+fi
 "${compose[@]}" up -d --remove-orphans --wait
 # La configuration nginx est un fichier monté que la copie vient de remplacer : un proxy déjà
 # lancé garderait l'ancienne version

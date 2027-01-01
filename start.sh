@@ -72,6 +72,10 @@ if [ "$mode" != images ]; then
   "${compose[@]}" build || echec
 fi
 
+# Migrations Alembic (TM-129) : le SQL de référence ne joue que sur une base neuve, une base
+# existante reçoit ici les nouvelles colonnes
+"${compose[@]}" run --rm -T api alembic upgrade head || echec
+
 # Le front repart d'un conteneur neuf, supprimé avec ses volumes anonymes (node_modules et .next
 # du mode dev) : sinon docker compose les réutiliserait (dépendances périmées après un changement
 # de package.json, ou celles de l'autre mode) et les laisserait s'accumuler.

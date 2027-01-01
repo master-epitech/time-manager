@@ -81,15 +81,21 @@ Le job `deploy` de `.github/workflows/cd.yml` :
 
 1. copie sur le serveur les fichiers de lancement **de la version déployée** (`docker-compose.yml`,
    `docker-compose.images.yml`, `proxy/nginx.conf`, le schéma SQL, `deploy/deploy.sh`) ;
-2. lance `deploy/deploy.sh <environnement> <tag>` : `docker compose pull`, `up -d`, recréation du
-   proxy (pour relire la configuration nginx), comptes de démonstration en préproduction,
-   `docker image prune -f`.
+2. lance `deploy/deploy.sh <environnement> <tag>` : `docker compose pull`, migrations de la base
+   (`alembic upgrade head`), `up -d`, recréation du proxy (pour relire la configuration nginx), comptes
+   de démonstration en préproduction, `docker image prune -f`.
+
+Si une migration échoue, la CD est rouge et l'ancienne version de l'API reste en ligne. L'ancienne API
+tourne quelques secondes sur le nouveau schéma : une migration ajoute, elle ne retire une colonne
+qu'une version après celle qui a cessé de la lire.
 
 La clé SSH est écrite dans un fichier privé et effacée à la fin ; GitHub masque les secrets dans les
 journaux. Un déploiement apparaît dans l'onglet Actions et dans l'environnement GitHub concerné.
 
-Revenir à une version précédente : sur le serveur, `/opt/time-manager/deploy/deploy.sh production 0.1.0`
-(toutes les versions publiées restent sur ghcr.io).
+Revenir à une version précédente : sur le serveur,
+`/opt/time-manager/deploy/deploy.sh production 0.1.0 --rollback` (toutes les versions publiées restent
+sur ghcr.io). `--rollback` laisse la base telle quelle : une ancienne image ne connaît pas les
+migrations plus récentes.
 
 ## Déployer la préproduction à la main
 
